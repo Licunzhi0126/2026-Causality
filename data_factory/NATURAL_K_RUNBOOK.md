@@ -11,7 +11,7 @@ unzip -n /path/to/natural_k_inputs.zip
 
 沿用 `zebrafish-regenerate` 数据根时，先确认上一轮作业均已停止，再移走旧的 `spot/`、所有旧 `seurat_k*/`、`cci/`、`grn/`、`developmental_features/` 以及 `manifests/species_input_manifest.json`、`manifests/species_factory_execution.json` 和 `manifests/{domain_manifest_,cci_manifest_,grn_manifest_}*.csv` 对应的旧文件。旧版 `h5ad/selected/`、原始 `h5ad/by_stage/` 和旧选片清单属于输入溯源。保留新版 `h5ad/all_stage/` 和 `manifests/selected_sections_all_stage.tsv`。本轮参考包写入 `references_natural_k_v1/`，旧 `references/` 无需参与。
 
-小鼠肺直接从 `Mouse-embryo/E1S1/` 读取 E11.5、E12.5、E13.5 的原始 H5AD。发育和蝾螈按下方参数读既有数据根内的原始 H5AD，在 `natural_k_builds/` 下生成本轮结果。
+斑马鱼发育、蝾螈端脑和小鼠肺沿用各自原来的数据根和已准备的 Spot。仅当某个配置阶段缺少 Spot 时，才从原始输入补齐这一阶段。旧的候选层和网络完整时在原目录登记和校验。
 
 ## R 与 Python 分开执行
 
@@ -19,7 +19,7 @@ R 与 Python 两边都在 `/home/jovyan/work/2026 Causality/` 执行，并访问
 
 Python 先准备 Spot，R 直接把各 K 的聚类文件写入数据根下的正式 `seurat_k*/`。之后 Python 用 `--steps domains --domains-in-place` 在原地校验和登记，再运行 CCI、GRN、发育特征与 Formal Core。斑马鱼心脏再生的 Spot 和参考包如果已经通过，直接从 R 部分开始。
 
-斑马鱼两组使用这次已在服务器验证的 `zebrafish-regenerate/references/lr_pairs.tsv` 作为 LR 来源。已存在本轮参考包时，`--resume` 校验后接续。蝾螈的 human LR 表来自上传包的 `natural_k_reference_sources/`。下面的 COMMOT 路径按服务器已有的 `COMMOT/reference/COMMOT` 写；若实际在仓库 `reference/COMMOT`，只改对应命令中的该参数。
+斑马鱼发育和蝾螈直接读取各自数据根下的 references/。小鼠 CCI 沿用 CellPhoneDB，GRN 默认用 GENIE3 筛出的全部高变基因作候选调控因子。COMMOT 路径按服务器已有的 COMMOT/reference/COMMOT 写；若实际位于仓库 reference/COMMOT，只改命令中的对应参数。
 
 ### 1. 斑马鱼心脏再生
 
@@ -126,88 +126,46 @@ python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
 
 ### 2. 斑马鱼发育
 
-**Python 终端｜准备 Spot**
+已有 Spot 是 10、12、18 hpf。第一条命令沿用这三个 Spot，从已上传的原始切片补齐 3.3、5.25、24 hpf，并统一写在 `zebrafish_hpf/spot/`。随后打印缺少的 R 任务，包含新增三个阶段的六个 K，以及旧阶段尚缺的候选 K。建网阶段按六个时间点验收。
+
+**Python 终端｜登记现有 Spot，列出还缺哪些 R 任务**
 
 ```bash
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/zebrafish_hpf_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf --source-root /home/jovyan/public/datasets/zebrafish_hpf \
-  --steps inputs --resume
+  --data-root /home/jovyan/public/datasets/zebrafish_hpf --source-root /home/jovyan/public/datasets/zebrafish_hpf \
+  --steps inputs --existing-factory --resume && \
+python -B -u data_factory/scripts/run_species_factory.py \
+  --experiment-config configs/datasets/zebrafish_hpf_k_search.json --k-candidates configs/natural_k_candidates.json \
+  --data-root /home/jovyan/public/datasets/zebrafish_hpf --source-root /home/jovyan/public/datasets/zebrafish_hpf \
+  --existing-factory --plan-r
 ```
 
-**Python 终端｜准备 LR/TF 参考包**
+**R 终端｜执行上一步打印的 R 命令**
 
-```bash
-python -B -u data_factory/scripts/prepare_species_references.py \
-  --experiment-config configs/datasets/zebrafish_hpf_k_search.json --data-root /home/jovyan/public/datasets/zebrafish_hpf \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/references_natural_k_v1 \
-  --lr-source /home/jovyan/public/datasets/zebrafish-regenerate/references/lr_pairs.tsv \
-  --tf-source /home/jovyan/public/datasets/zebrafish_hpf/reference_sources/zebrafish_tf_symbols.txt \
-  --resume
-```
-
-**R 终端｜直接写入正式 Seurat 目录**
+每条 R 命令都包含完整输入和输出路径。已有完整聚类的样本不会出现在列表中。下面是该数据集的一条命令示例，如果上一条输出包含它，就在 R 终端执行：
 
 ```bash
 Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/seurat_k25 \
-  --output-layout flat --k 25 \
-  --sample-names spot_section_3.3 spot_section_5.25 spot_section_10 spot_section_12 spot_section_18 spot_section_24
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/seurat_k40 \
-  --output-layout flat --k 40 \
-  --sample-names spot_section_3.3 spot_section_5.25 spot_section_10 spot_section_12 spot_section_18 spot_section_24
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/seurat_k60 \
-  --output-layout flat --k 60 \
-  --sample-names spot_section_3.3 spot_section_5.25 spot_section_10 spot_section_12 spot_section_18 spot_section_24
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/seurat_k100 \
-  --output-layout flat --k 100 \
-  --sample-names spot_section_3.3 spot_section_5.25 spot_section_10 spot_section_12 spot_section_18 spot_section_24
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/seurat_k125 \
-  --output-layout flat --k 125 \
-  --sample-names spot_section_3.3 spot_section_5.25 spot_section_10 spot_section_12 spot_section_18 spot_section_24
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/seurat_k150 \
-  --output-layout flat --k 150 \
-  --sample-names spot_section_3.3 spot_section_5.25 spot_section_10 spot_section_12 spot_section_18 spot_section_24
+  --spot-root /home/jovyan/public/datasets/zebrafish_hpf/spot \
+  --output-root /home/jovyan/public/datasets/zebrafish_hpf/seurat_k60 \
+  --output-layout flat --k 60 --sample-names spot_section_5.25 \
+  --manifest-name domain_manifest_section_seurat_k60_5.25.csv
 ```
 
-**Python 终端｜就地校验并登记 R 产物**
+**Python 终端｜登记聚类、生成缺失的 CCI/GRN 并审计**
 
 ```bash
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/zebrafish_hpf_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf --source-root /home/jovyan/public/datasets/zebrafish_hpf \
-  --steps domains --domains-in-place --resume
-```
-
-这一步通过后，本轮应有 36 个 Seurat 样本。
-
-**Python 终端｜建网、生成发育特征并审计**
-
-```bash
+  --data-root /home/jovyan/public/datasets/zebrafish_hpf --source-root /home/jovyan/public/datasets/zebrafish_hpf \
+  --reference-root /home/jovyan/public/datasets/zebrafish_hpf/references \
+  --commot-reference-dir COMMOT/reference/COMMOT \
+  --steps domains cci grn --domains-in-place --existing-factory --resume && \
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/zebrafish_hpf_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf --source-root /home/jovyan/public/datasets/zebrafish_hpf \
-  --reference-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/references_natural_k_v1 \
-  --commot-reference-dir COMMOT/reference/COMMOT --steps cci grn developmental --resume && \
-python -B -u data_factory/scripts/run_species_factory.py \
-  --experiment-config configs/datasets/zebrafish_hpf_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf --audit
+  --data-root /home/jovyan/public/datasets/zebrafish_hpf --source-root /home/jovyan/public/datasets/zebrafish_hpf \
+  --steps inputs domains cci grn --existing-factory --audit
 ```
 
 审计预期为 `complete`，CCI 和 GRN 各 42 个样本。
@@ -218,9 +176,9 @@ python -B -u data_factory/scripts/run_species_factory.py \
 python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
   --stage natural --experiment-config configs/datasets/zebrafish_hpf_k_search.json \
   --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf \
-  --cci-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/cci \
-  --grn-root /home/jovyan/public/datasets/natural_k_builds/zebrafish_hpf/grn \
+  --data-root /home/jovyan/public/datasets/zebrafish_hpf \
+  --cci-root /home/jovyan/public/datasets/zebrafish_hpf/cci \
+  --grn-root /home/jovyan/public/datasets/zebrafish_hpf/grn \
   --output-root output/formal_core_analysis/natural_k_full_build_v1/zebrafish_hpf_k_search \
   --figure-pair '12->18' --resume
 ```
@@ -229,89 +187,44 @@ python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
 
 ### 3. 蝾螈端脑
 
-**Python 终端｜准备 Spot**
+**Python 终端｜登记现有 Spot，列出还缺哪些 R 任务**
 
 ```bash
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/salamandrid_44_54_57.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/salamandrid --source-root /home/jovyan/public/datasets/salamandrid \
-  --steps inputs --resume
+  --data-root /home/jovyan/public/datasets/salamandrid --source-root /home/jovyan/public/datasets/salamandrid \
+  --steps inputs --existing-factory --resume && \
+python -B -u data_factory/scripts/run_species_factory.py \
+  --experiment-config configs/datasets/salamandrid_44_54_57.json --k-candidates configs/natural_k_candidates.json \
+  --data-root /home/jovyan/public/datasets/salamandrid --source-root /home/jovyan/public/datasets/salamandrid \
+  --existing-factory --plan-r
 ```
 
-**Python 终端｜准备 LR/TF 参考包**
+**R 终端｜执行上一步打印的 R 命令**
 
-```bash
-python -B -u data_factory/scripts/prepare_species_references.py \
-  --experiment-config configs/datasets/salamandrid_44_54_57.json --data-root /home/jovyan/public/datasets/salamandrid \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/references_natural_k_v1 \
-  --lr-source /home/jovyan/public/datasets/natural_k_reference_sources/CellPhoneDBv4.0.human.csv \
-  --tf-source /home/jovyan/public/datasets/salamandrid/reference_sources/human_tf_symbols_Lambert_v1.01.txt \
-  --artista-annotation /home/jovyan/public/datasets/salamandrid/reference_sources/Summary_Gene_Annotaion_0707.tsv \
-  --resume
-```
-
-**R 终端｜直接写入正式 Seurat 目录**
+每条 R 命令都包含完整输入和输出路径。已有完整聚类的样本不会出现在列表中。下面是该数据集的一条命令示例，如果上一条输出包含它，就在 R 终端执行：
 
 ```bash
 Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/seurat_k40 \
-  --output-layout flat --k 40 \
-  --sample-names spot_telencephalon_44 spot_telencephalon_54 spot_telencephalon_57
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/seurat_k75 \
-  --output-layout flat --k 75 \
-  --sample-names spot_telencephalon_44 spot_telencephalon_54 spot_telencephalon_57
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/seurat_k100 \
-  --output-layout flat --k 100 \
-  --sample-names spot_telencephalon_44 spot_telencephalon_54 spot_telencephalon_57
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/seurat_k150 \
-  --output-layout flat --k 150 \
-  --sample-names spot_telencephalon_44 spot_telencephalon_54 spot_telencephalon_57
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/seurat_k250 \
-  --output-layout flat --k 250 \
-  --sample-names spot_telencephalon_44 spot_telencephalon_54 spot_telencephalon_57
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/seurat_k350 \
-  --output-layout flat --k 350 \
-  --sample-names spot_telencephalon_44 spot_telencephalon_54 spot_telencephalon_57
+  --spot-root /home/jovyan/public/datasets/salamandrid/spot \
+  --output-root /home/jovyan/public/datasets/salamandrid/seurat_k250 \
+  --output-layout flat --k 250 --sample-names spot_telencephalon_44 \
+  --manifest-name domain_manifest_telencephalon_seurat_k250_44.csv
 ```
 
-**Python 终端｜就地校验并登记 R 产物**
+**Python 终端｜登记聚类、生成缺失的 CCI/GRN 并审计**
 
 ```bash
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/salamandrid_44_54_57.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/salamandrid --source-root /home/jovyan/public/datasets/salamandrid \
-  --steps domains --domains-in-place --resume
-```
-
-这一步通过后，本轮应有 18 个 Seurat 样本。
-
-**Python 终端｜建网、生成发育特征并审计**
-
-```bash
+  --data-root /home/jovyan/public/datasets/salamandrid --source-root /home/jovyan/public/datasets/salamandrid \
+  --reference-root /home/jovyan/public/datasets/salamandrid/references \
+  --commot-reference-dir COMMOT/reference/COMMOT \
+  --steps domains cci grn --domains-in-place --existing-factory --resume && \
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/salamandrid_44_54_57.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/salamandrid --source-root /home/jovyan/public/datasets/salamandrid \
-  --reference-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/references_natural_k_v1 \
-  --commot-reference-dir COMMOT/reference/COMMOT --steps cci grn developmental --resume && \
-python -B -u data_factory/scripts/run_species_factory.py \
-  --experiment-config configs/datasets/salamandrid_44_54_57.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/salamandrid --audit
+  --data-root /home/jovyan/public/datasets/salamandrid --source-root /home/jovyan/public/datasets/salamandrid \
+  --steps inputs domains cci grn --existing-factory --audit
 ```
 
 审计预期为 `complete`，CCI 和 GRN 各 21 个样本。
@@ -322,9 +235,9 @@ python -B -u data_factory/scripts/run_species_factory.py \
 python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
   --stage natural --experiment-config configs/datasets/salamandrid_44_54_57.json \
   --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/salamandrid \
-  --cci-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/cci \
-  --grn-root /home/jovyan/public/datasets/natural_k_builds/salamandrid/grn \
+  --data-root /home/jovyan/public/datasets/salamandrid \
+  --cci-root /home/jovyan/public/datasets/salamandrid/cci \
+  --grn-root /home/jovyan/public/datasets/salamandrid/grn \
   --output-root output/formal_core_analysis/natural_k_full_build_v1/salamandrid_44_54_57 \
   --figure-pair '54->57' --resume
 ```
@@ -333,77 +246,46 @@ python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
 
 ### 4. 小鼠肺
 
-**Python 终端｜准备 Spot**
+**Python 终端｜登记现有 Spot，列出还缺哪些 R 任务**
 
 ```bash
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/mouse_lung_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung --mouse-raw-root /home/jovyan/public/datasets/Mouse-embryo/E1S1 \
-  --steps inputs --resume
+  --data-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory \
+  --mouse-raw-root /home/jovyan/public/datasets/Mouse-embryo/E1S1 \
+  --steps inputs --existing-factory --resume && \
+python -B -u data_factory/scripts/run_species_factory.py \
+  --experiment-config configs/datasets/mouse_lung_k_search.json --k-candidates configs/natural_k_candidates.json \
+  --data-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory \
+  --existing-factory --plan-r
 ```
 
-**R 终端｜直接写入正式 Seurat 目录**
+**R 终端｜执行上一步打印的 R 命令**
+
+每条 R 命令都包含完整输入和输出路径。已有完整聚类的样本不会出现在列表中。下面是该数据集的一条命令示例，如果上一条输出包含它，就在 R 终端执行：
 
 ```bash
 Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/seurat_k10 \
-  --output-layout nested --k 10 \
-  --sample-names spot_lung_11.5 spot_lung_12.5 spot_lung_13.5
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/seurat_k15 \
-  --output-layout nested --k 15 \
-  --sample-names spot_lung_11.5 spot_lung_12.5 spot_lung_13.5
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/seurat_k20 \
-  --output-layout nested --k 20 \
-  --sample-names spot_lung_11.5 spot_lung_12.5 spot_lung_13.5
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/seurat_k30 \
-  --output-layout nested --k 30 \
-  --sample-names spot_lung_11.5 spot_lung_12.5 spot_lung_13.5
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/seurat_k40 \
-  --output-layout nested --k 40 \
-  --sample-names spot_lung_11.5 spot_lung_12.5 spot_lung_13.5
-
-Rscript data_factory/scripts/03_run_seurat_k40.R \
-  --spot-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/spot \
-  --output-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/seurat_k50 \
-  --output-layout nested --k 50 \
-  --sample-names spot_lung_11.5 spot_lung_12.5 spot_lung_13.5
+  --spot-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/spot \
+  --output-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/seurat_k30 \
+  --output-layout nested --k 30 --sample-names spot_lung_11.5 \
+  --manifest-name domain_manifest_lung_seurat_k30_11.5.csv
 ```
 
-**Python 终端｜就地校验并登记 R 产物**
+小鼠肺 H5AD 和映射在 `/home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/seurat_k30/lung/`。CCI 文件在 `/home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/cci/seurat_k30/`，GRN 在 `/home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/grn/seurat_k30/seurat30_lung_11.5/`。
+
+**Python 终端｜登记聚类、生成缺失的 CCI/GRN 并审计**
 
 ```bash
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/mouse_lung_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung --mouse-raw-root /home/jovyan/public/datasets/Mouse-embryo/E1S1 \
-  --steps domains --domains-in-place --resume
-```
-
-这一步通过后，本轮应有 18 个 Seurat 样本。
-
-**Python 终端｜建网、生成发育特征并审计**
-
-```bash
+  --data-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory \
+  --commot-reference-dir COMMOT/reference/COMMOT \
+  --steps domains cci grn --domains-in-place --existing-factory --resume && \
 python -B -u data_factory/scripts/run_species_factory.py \
   --experiment-config configs/datasets/mouse_lung_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung --mouse-raw-root /home/jovyan/public/datasets/Mouse-embryo/E1S1 \
-  --mouse-tf-source /home/jovyan/public/datasets/Mouse-embryo/reference/GENIE3/mouse_tf_list.txt \
-  --commot-reference-dir COMMOT/reference/COMMOT --steps cci grn developmental --resume && \
-python -B -u data_factory/scripts/run_species_factory.py \
-  --experiment-config configs/datasets/mouse_lung_k_search.json --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung --audit
+  --data-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory \
+  --steps inputs domains cci grn --existing-factory --audit
 ```
 
 审计预期为 `complete`，CCI 和 GRN 各 21 个样本。
@@ -414,91 +296,18 @@ python -B -u data_factory/scripts/run_species_factory.py \
 python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
   --stage natural --experiment-config configs/datasets/mouse_lung_k_search.json \
   --k-candidates configs/natural_k_candidates.json \
-  --data-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung \
-  --cci-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/cci \
-  --grn-root /home/jovyan/public/datasets/natural_k_builds/mouse_lung/grn \
+  --data-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory \
+  --cci-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/cci \
+  --grn-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/grn \
   --output-root output/formal_core_analysis/natural_k_full_build_v1/mouse_lung_k_search \
   --figure-pair '12.5->13.5' --resume
 ```
 
 自然分析有 3 个时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
 
-### 处理单个 R 样本失败
+### R 失败后的恢复
 
-R 批量脚本会把单样本失败写进 CSV。Python 登记会指出缺失或失败的 K 和阶段。处理原因后可在 R 用同一个 `--output-root`、仅指定失败阶段的 `--sample-names` 重跑，并加 `--manifest-name domain_manifest_seurat_k<K>_<阶段>.csv`，例如 `domain_manifest_seurat_k25_7.csv`。如果失败样本留下半成品，先将该样本的半成品移出该 Seurat 目录，再重跑该阶段。Python 优先读逐阶段清单，同一条登记命令接续已校验的样本。
-
-## 同容器不同 Conda 环境的入口
-
-每个数据根只运行一个工厂命令。函数每次运行一个数据集，任一预检或计算失败会中止当前数据集。先对一个阶段的 Spot、最小和最大候选 K 做实际建网验证，再补齐全部样本。重复同一命令会验证本轮已完成任务并接续。候选 K 增补后以同一套命令补齐工厂数据，并为自然分析选一个新结果目录。
-
-```bash
-conda activate causality
-cd '/home/jovyan/work/2026 Causality'
-
-DATASETS=/home/jovyan/public/datasets
-K_CONFIG=configs/natural_k_candidates.json
-COMMOT_REF="$PWD/reference/COMMOT"
-# 如果服务器把 COMMOT checkout 放在旧目录，改成实际路径。
-[[ -d "$COMMOT_REF/commot" ]] || COMMOT_REF="$PWD/COMMOT/reference/COMMOT"
-MOUSE_TF="$DATASETS/Mouse-embryo/reference/GENIE3/mouse_tf_list.txt"
-INPUT_REFS="$DATASETS/natural_k_reference_sources"
-FRESH="$DATASETS/natural_k_builds"
-NATURAL="$PWD/output/formal_core_analysis/natural_k_full_build_v1"
-
-run_profile() (
-    set -euo pipefail
-    local dataset=$1 source=$2 build=$3 stage=$4 smallest=$5 largest=$6 figure_pair=$7
-    local profile="configs/datasets/$dataset.json"
-    local refs="$build/references_natural_k_v1"
-    local -a factory=(python -B -u data_factory/scripts/run_species_factory.py
-        --experiment-config "$profile" --k-candidates "$K_CONFIG"
-        --data-root "$build" --source-root "$source" --reference-root "$refs"
-        --commot-reference-dir "$COMMOT_REF" --r-conda-env base)
-
-    if [[ "$dataset" == mouse_lung_k_search ]]; then
-        factory+=(--mouse-raw-root "$source" --mouse-tf-source "$MOUSE_TF")
-    fi
-    "${factory[@]}" --steps inputs --dry-run
-    "${factory[@]}" --steps inputs --resume
-
-    local -a references=(python -B -u data_factory/scripts/prepare_species_references.py
-        --experiment-config "$profile" --data-root "$source" --output-root "$refs")
-    case "$dataset" in
-        zebrafish*)
-            "${references[@]}" --lr-source "$INPUT_REFS/zebrafish_lr_pairs.tsv" \
-                --tf-source "$DATASETS/zebrafish_hpf/reference_sources/zebrafish_tf_symbols.txt" --resume
-            ;;
-        salamandrid*)
-            "${references[@]}" --lr-source "$INPUT_REFS/CellPhoneDBv4.0.human.csv" \
-                --tf-source "$source/reference_sources/human_tf_symbols_Lambert_v1.01.txt" \
-                --artista-annotation "$source/reference_sources/Summary_Gene_Annotaion_0707.tsv" --resume
-            ;;
-    esac
-
-    "${factory[@]}" --steps domains cci grn developmental --dry-run
-    "${factory[@]}" --steps domains cci grn --stage-id "$stage" \
-        --layer spot "seurat_k$smallest" "seurat_k$largest" --resume
-    "${factory[@]}" --steps domains cci grn developmental --resume
-    "${factory[@]}" --audit
-
-    local -a natural=(python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline
-        --stage natural --experiment-config "$profile" --k-candidates "$K_CONFIG"
-        --data-root "$build" --cci-root "$build/cci" --grn-root "$build/grn"
-        --output-root "$NATURAL/$dataset" --figure-pair "$figure_pair")
-    "${natural[@]}" --dry-run
-    "${natural[@]}" --resume
-)
-
-# 优先跑再生。四行也可以按需逐条执行。
-run_profile zebrafish_regenerate_k_search "$DATASETS/zebrafish-regenerate" \
-    "$DATASETS/zebrafish-regenerate" 7 25 200 '7->14'
-run_profile mouse_lung_k_search "$DATASETS/Mouse-embryo/E1S1" \
-    "$FRESH/mouse_lung" 11.5 10 50 '12.5->13.5'
-run_profile zebrafish_hpf_k_search "$DATASETS/zebrafish_hpf" \
-    "$FRESH/zebrafish_hpf" 5.25 25 150 '12->18'
-run_profile salamandrid_44_54_57 "$DATASETS/salamandrid" \
-    "$FRESH/salamandrid" 44 40 350 '54->57'
-```
+R 脚本会把单样本失败写进 CSV。先确认日志中的失败原因。已有完整聚类继续使用。如果有缺一部分文件的样本，工厂会报出该 K 和阶段，保留已有文件供核对。三个沿用老数据根的数据集可以再次运行 `--plan-r`，拿到当前缺失样本的 R 命令。
 
 ## 验收
 

@@ -68,6 +68,25 @@ def read_counts(path, spec):
     return a
 
 
+def write_spot_sample(a, spec, stage, source, source_hash, output):
+    a.obs["organ"] = spec.organs[0]
+    a.obs["stage"] = stage
+    a.obs["spot_id"] = a.obs_names.astype(str)
+    if "annotation" not in a.obs:
+        for key in ("bin_annotation", "Annotation", "layer_annotation"):
+            if key in a.obs:
+                a.obs["annotation"] = a.obs[key].astype(str)
+                break
+    a.uns["species_input_provenance"] = {
+        "dataset_id": spec.dataset_id, "profile_sha256": spec.fingerprint,
+        "raw_sha256": source_hash, "raw_path": str(source.resolve()),
+        "expression_source": "layers/counts", "coordinate_transform": "none"}
+    output.parent.mkdir(parents=True, exist_ok=True)
+    partial = output.with_name(output.stem + ".partial." + uuid.uuid4().hex + ".h5ad")
+    a.write_h5ad(partial, compression="gzip")
+    partial.rename(output)
+
+
 def prepare_inputs(spec, data_root, *, resume=False, dry_run=False, source_root=None):
     spec.validate()
     if len(spec.organs) != 1 or not spec.raw_files:
@@ -97,22 +116,7 @@ def prepare_inputs(spec, data_root, *, resume=False, dry_run=False, source_root=
         elif previous:
             raise ValueError(f"Incomplete materialized input manifest: {output}")
         elif not dry_run:
-            a.obs["organ"] = organ
-            a.obs["stage"] = stage
-            a.obs["spot_id"] = a.obs_names.astype(str)
-            if "annotation" not in a.obs:
-                for key in ("bin_annotation", "Annotation", "layer_annotation"):
-                    if key in a.obs:
-                        a.obs["annotation"] = a.obs[key].astype(str)
-                        break
-            a.uns["species_input_provenance"] = {
-                "dataset_id": spec.dataset_id, "profile_sha256": spec.fingerprint,
-                "raw_sha256": raw_hash, "raw_path": str(raw.resolve()),
-                "expression_source": "layers/counts", "coordinate_transform": "none"}
-            output.parent.mkdir(parents=True, exist_ok=True)
-            partial = output.with_name(output.stem + ".partial." + uuid.uuid4().hex + ".h5ad")
-            a.write_h5ad(partial, compression="gzip")
-            partial.rename(output)
+            write_spot_sample(a, spec, stage, raw, raw_hash, output)
         row["output_sha256"] = sha256(output) if output.is_file() else None
         rows.append(row)
     report = {"experiment": spec.metadata(), "status": "dry_run" if dry_run else "complete", "samples": rows}

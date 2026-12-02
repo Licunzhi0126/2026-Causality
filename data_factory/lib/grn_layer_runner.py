@@ -91,7 +91,9 @@ def count_units(path: Path) -> int:
             adata.file.close()
 
 
-def run_one(file_path: Path, output_root: Path, grn) -> Dict[str, object]:
+def run_one(
+    file_path: Path, output_root: Path, grn, *, all_genes_as_regulators: bool = False
+) -> Dict[str, object]:
     dataset_name = file_path.stem
     dataset_output = output_root / dataset_name
     ensure_dir(dataset_output)
@@ -102,7 +104,7 @@ def run_one(file_path: Path, output_root: Path, grn) -> Dict[str, object]:
     del adata_raw
 
     expr_data, genes = grn.extract_expression_matrix(adata)
-    regulator_indices = grn.select_regulator_indices(genes)
+    regulator_indices = list(range(len(genes))) if all_genes_as_regulators else grn.select_regulator_indices(genes)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category=UserWarning)
         vim = grn.run_genie3(expr_data, regulator_indices)
@@ -145,7 +147,11 @@ def run_grn_layer(
     tf_list: Path | None = None,
     manifest_root: Path | None = None,
     strict_tf: bool = False,
+    *,
+    all_genes_as_regulators: bool = False,
 ) -> None:
+    if all_genes_as_regulators and (tf_list is not None or strict_tf):
+        raise ValueError("All-gene regulator selection and TF-list selection are mutually exclusive")
     import GRN_global as grn
 
     ensure_dir(output_root)
@@ -185,7 +191,7 @@ def run_grn_layer(
                 rows.append(row)
                 skipped.append(row)
                 continue
-            row = run_one(file_path, output_root, grn)
+            row = run_one(file_path, output_root, grn, all_genes_as_regulators=all_genes_as_regulators)
             row["n_units"] = n_units
         except Exception as exc:
             row["status"] = "error"
