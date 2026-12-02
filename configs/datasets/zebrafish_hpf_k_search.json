@@ -1,0 +1,29 @@
+{
+  "dataset_id": "zebrafish_hpf_k_search",
+  "species": "zebrafish",
+  "organs": ["section"],
+  "time_points": ["3.3", "5.25", "10", "12", "18", "24"],
+  "pairs": [
+    ["3.3", "5.25"], ["5.25", "10"], ["10", "12"], ["12", "18"], ["18", "24"],
+    ["3.3", "10"], ["3.3", "12"], ["3.3", "18"], ["3.3", "24"],
+    ["5.25", "12"], ["5.25", "18"], ["5.25", "24"],
+    ["10", "18"], ["10", "24"], ["12", "24"]
+  ],
+  "organ_labels": {"section": "Zebrafish section"},
+  "stage_labels": {
+    "3.3": "3.3 hpf", "5.25": "5.25 hpf", "10": "10 hpf",
+    "12": "12 hpf", "18": "18 hpf", "24": "24 hpf"
+  },
+  "raw_files": {
+    "3.3": "3hpf/3.3hpf_slice.h5ad",
+    "5.25": "5hpf/5.25hpf_slice.h5ad",
+    "10": "10hpf/10hpf_slice.h5ad",
+    "12": "12hpf/12hpf_slice.h5ad",
+    "18": "18hpf/18hpf_slice.h5ad",
+    "24": "24hpf/24hpf_slice.h5ad"
+  },
+  "gene_column": "Gene",
+  "output_layout": "flat",
+  "min_cell_pct": 0.01,
+  "distance_threshold": 200
+}

@@ -1,0 +1,6 @@
+{
+  "mouse_lung_k_search": {"fine": [30, 40, 50], "coarse": [10, 15, 20]},
+  "zebrafish_hpf_k_search": {"fine": [100, 125, 150], "coarse": [25, 40, 60]},
+  "salamandrid_44_54_57": {"fine": [150, 250, 350], "coarse": [40, 75, 100]},
+  "zebrafish_regenerate_k_search": {"fine": [100, 150, 200], "coarse": [25, 40, 60]}
+}

@@ -15,6 +15,7 @@ import scipy.sparse as sp
 from sklearn.decomposition import TruncatedSVD
 
 from mignet_ce.io.loaders import LayerDataResolver
+from mignet_ce.io.organ_paths import seurat_k
 
 
 SCALAR_COLUMNS = ("pseudotime", "sr", "potency_score")
@@ -178,7 +179,7 @@ def build_organ_features(cfg: DevelopmentalFeatureBuildConfig, organ: str) -> li
                         "spot_domain_map": "",
                         "aggregation": "mean_over_member_spots",
                         "n_source_spots": int(table.shape[0]),
-                        "expected_units": EXPECTED_DOMAIN_COUNTS[layer],
+                        "expected_units": seurat_k(layer),
                         "output_path": "",
                         "status": f"missing_input: {exc}",
                     }
@@ -218,8 +219,7 @@ def aggregate_spot_features_to_domain_table(
     stage: str,
 ) -> tuple[pd.DataFrame, dict[str, object]]:
     """Materialize strict domain features by averaging existing spot features."""
-    if layer not in EXPECTED_DOMAIN_COUNTS:
-        raise ValueError(f"Unsupported domain developmental-feature layer {layer!r}.")
+    expected_count = seurat_k(layer)
     paths = LayerDataResolver(Path(data_root)).paths(layer, organ, str(stage))
     if not paths.h5ad.exists():
         raise FileNotFoundError(f"Missing {layer} h5ad for developmental feature aggregation: {paths.h5ad}")
@@ -257,7 +257,6 @@ def aggregate_spot_features_to_domain_table(
         )
 
     domain_ids, _ = _read_h5ad_units_and_validate(paths.h5ad)
-    expected_count = EXPECTED_DOMAIN_COUNTS[layer]
     if len(domain_ids) != expected_count:
         raise ValueError(f"{layer} expects {expected_count} H5AD units, found {len(domain_ids)} in {paths.h5ad}.")
     map_domains = set(mapping["domain_id"])
@@ -409,11 +408,9 @@ def _normalize_config(cfg: DevelopmentalFeatureBuildConfig) -> DevelopmentalFeat
         raise ValueError("pseudotime_within_stage_weight must be between 0 and 1.")
     if cfg.sr_source not in {"auto", "obs", "module", "regulon", "expression"}:
         raise ValueError("sr_source must be one of ['auto', 'obs', 'module', 'regulon', 'expression'].")
-    unsupported_layers = sorted(set(cfg.layers) - set(SUPPORTED_OUTPUT_LAYERS))
-    if unsupported_layers:
-        raise ValueError(
-            f"Unsupported output layers {unsupported_layers}; expected a subset of {list(SUPPORTED_OUTPUT_LAYERS)}."
-        )
+    for layer in cfg.layers:
+        if layer != "spot":
+            seurat_k(layer)
     if not cfg.layers:
         raise ValueError("At least one developmental-feature output layer is required.")
     return cfg

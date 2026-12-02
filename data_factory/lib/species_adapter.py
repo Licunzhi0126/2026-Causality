@@ -68,11 +68,12 @@ def read_counts(path, spec):
     return a
 
 
-def prepare_inputs(spec, data_root, *, resume=False, dry_run=False):
+def prepare_inputs(spec, data_root, *, resume=False, dry_run=False, source_root=None):
     spec.validate()
     if len(spec.organs) != 1 or not spec.raw_files:
         raise ValueError("Species adapter requires one scope and explicit raw_files")
     root = Path(data_root)
+    source_root = Path(source_root) if source_root is not None else root
     organ = spec.organs[0]
     manifest_path = root / "manifests" / "species_input_manifest.json"
     previous = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else None
@@ -80,7 +81,7 @@ def prepare_inputs(spec, data_root, *, resume=False, dry_run=False):
         raise ValueError("Input manifest already exists or profile changed; use matching --resume or a new data-root")
     rows = []
     for stage in spec.time_points:
-        raw = root / spec.raw_files[stage]
+        raw = source_root / spec.raw_files[stage]
         stem = sample_stem("spot", organ, stage)
         output = root / "spot" / (organ if spec.output_layout == "nested" else "") / (stem + ".h5ad")
         a = read_counts(raw, spec)

@@ -85,6 +85,22 @@ def load_experiment(path: Path | str | None) -> ExperimentSpec | None:
     return spec
 
 
+def load_candidate_ks(path: Path, experiment: ExperimentSpec) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    entries = json.loads(Path(path).read_text(encoding="utf-8"))
+    groups = entries.get(experiment.dataset_id)
+    if not isinstance(groups, dict) or set(groups) != {"fine", "coarse"}:
+        raise ValueError(f"Specify fine and coarse candidate K lists for {experiment.dataset_id}")
+    for values in groups.values():
+        if (not isinstance(values, list) or not values
+                or any(type(k) is not int or k < 2 for k in values)
+                or len(values) != len(set(values))):
+            raise ValueError("Candidate K lists require unique integers >= 2")
+    fine, coarse = tuple(groups["fine"]), tuple(groups["coarse"])
+    if min(fine) <= max(coarse):
+        raise ValueError("Every fine K must exceed every coarse K")
+    return fine, coarse
+
+
 def bind_experiment(args):
     """Resolve CLI defaults per invocation; no mutable module-wide profile state."""
     spec = load_experiment(getattr(args, "experiment_config", None))

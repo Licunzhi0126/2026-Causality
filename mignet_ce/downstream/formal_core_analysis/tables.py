@@ -40,7 +40,21 @@ NATURAL_HIERARCHIES = LEGACY_NATURAL_HIERARCHIES[:3]
 NATURAL_METRICS = ("closure_JS_direct_bits", "CQ", "delta_EI_direct_bits")
 
 
-def build_natural_report_grid(frame: pd.DataFrame, *, organs=ORGANS, experiment=None) -> pd.DataFrame:
+def natural_hierarchies(layers=None):
+    if layers is None:
+        return NATURAL_HIERARCHIES
+    spot, fine, coarse = layers
+    return (f"{spot}->{fine}", f"{fine}->{coarse}", f"{spot}->{coarse}")
+
+
+def natural_scale_label(layer):
+    if layer == "spot":
+        return "Spot"
+    from mignet_ce.io.organ_paths import seurat_k
+    return f"K{seurat_k(layer)}"
+
+
+def build_natural_report_grid(frame: pd.DataFrame, *, organs=ORGANS, experiment=None, layers=None) -> pd.DataFrame:
     """One organ/hierarchy row; numeric JS, CQ and Delta EI for each time pair."""
     from .natural_analysis import requested_organs
     organs = requested_organs(organs, experiment=experiment)
@@ -49,15 +63,15 @@ def build_natural_report_grid(frame: pd.DataFrame, *, organs=ORGANS, experiment=
         raise ValueError(f"Missing natural report fields: {sorted(required - set(frame))}")
     rows = []
     for organ in organs:
-        for hierarchy in NATURAL_HIERARCHIES:
+        for hierarchy in natural_hierarchies(layers):
             row = {"Organ": organ, "Hierarchy": hierarchy}
             for pair in (experiment.pair_labels if experiment else PAIRS):
                 hit = frame.loc[frame.organ.eq(organ) & frame.hierarchy.eq(hierarchy) & frame.time_pair.eq(pair)]
                 if len(hit) != 1:
                     raise ValueError(f"{'Missing' if hit.empty else 'Duplicate'} natural condition: {organ}/{hierarchy}/{pair}")
                 record = hit.iloc[0]
-                if hierarchy == "seurat_k150->seurat_k40" and record.mapping_method != "spot_overlap_soft_contingency":
-                    raise ValueError(f"Natural K150->K40 requires soft-overlap provenance: {organ}/{pair}")
+                if not hierarchy.startswith("spot->") and record.mapping_method != "spot_overlap_soft_contingency":
+                    raise ValueError(f"Natural {hierarchy} requires soft-overlap provenance: {organ}/{pair}")
                 for metric in NATURAL_METRICS:
                     value = float(record[metric])
                     if not np.isfinite(value):
@@ -123,7 +137,7 @@ def _exact_one(frame: pd.DataFrame, **fields) -> float:
     return value
 
 
-def build_ei_grid(ei: pd.DataFrame, *, require_k10: bool = True, pairs=PAIRS) -> pd.DataFrame:
+def build_ei_grid(ei: pd.DataFrame, *, require_k10: bool = True, pairs=PAIRS, layers=None) -> pd.DataFrame:
     required = {"time_pair", "layer", "EI_bits"}
     if not required <= set(ei):
         raise ValueError(f"EI CSV missing {sorted(required-set(ei))}")
@@ -131,6 +145,11 @@ def build_ei_grid(ei: pd.DataFrame, *, require_k10: bool = True, pairs=PAIRS) ->
     if require_k10 and "seurat_k10" not in available:
         raise ValueError("Formal full EI existence table requires real K10. No K10 values may be fabricated.")
     levels = LEVELS if require_k10 else LEVELS[:3]
+    if layers is not None:
+        levels = []
+        for hierarchy in natural_hierarchies(layers):
+            lower, upper = hierarchy.split("->")
+            levels.append((f"{natural_scale_label(lower)} -> {natural_scale_label(upper)}", lower, upper))
     rows = []
     for pair in pairs:
         row = {"Time pair": pair}

@@ -41,6 +41,7 @@ def build_argparser() -> argparse.ArgumentParser:
                    help="Required for all/optimal; unused by natural")
     p.add_argument("--sensitivity-root", type=Path, help="Legacy argument retained; ignored by this fixed-alpha pipeline")
     p.add_argument("--experiment-config", type=Path)
+    p.add_argument("--k-candidates", type=Path, help="Run adaptive fine/coarse K search in --stage natural")
     p.add_argument("--stage", choices=("all", "natural", "optimal"), default="all")
     p.add_argument("--organs", nargs="+", default=None)
     p.add_argument("--output-root", type=Path, required=True)
@@ -387,6 +388,9 @@ def audit_finished_method(output_root: Path, method: str, organ: str = "heart", 
 def main(argv: list[str] | None = None) -> int:
     a = build_argparser().parse_args(argv)
     bind_experiment(a)
+    if a.k_candidates is not None:
+        from .k_search import run_search
+        return run_search(a)
     graph = graph_configuration("formal_two_stage", local_graph_mode=a.local_graph_mode,
                                  knn_k=a.knn_k, local_dims=a.local_dims)
     if len(a.organs) != len(set(a.organs)):

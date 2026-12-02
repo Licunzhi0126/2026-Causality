@@ -12,17 +12,18 @@ import matplotlib.pyplot as plt
 from .methods import METHOD_LABELS
 
 
-def save_natural_table(frame: pd.DataFrame, path: Path, *, organs=None, preview: bool = False, experiment=None) -> None:
+def save_natural_table(frame: pd.DataFrame, path: Path, *, organs=None, preview: bool = False, experiment=None, layers=None) -> None:
     """Two-level headers: each time pair spans JS, CQ and Delta EI columns."""
     from matplotlib.patches import Rectangle
     from .methods import ORGANS, ORGAN_LABELS
-    from .tables import PAIRS, NATURAL_HIERARCHIES, NATURAL_METRICS
+    from .tables import PAIRS, NATURAL_METRICS, natural_hierarchies, natural_scale_label
+    hierarchies = natural_hierarchies(layers)
     PAIRS = experiment.pair_labels if experiment else PAIRS
     ORGAN_LABELS = experiment.organ_labels if experiment else ORGAN_LABELS
     organs = tuple((experiment.organs if experiment else ORGANS) if organs is None else organs)
     columns = ["Organ", "Hierarchy"] + [f"{pair}::{metric}" for pair in PAIRS for metric in NATURAL_METRICS]
     if (list(frame.columns) != columns or list(zip(frame.Organ, frame.Hierarchy)) != [
-            (organ, hierarchy) for organ in organs for hierarchy in NATURAL_HIERARCHIES]):
+            (organ, hierarchy) for organ in organs for hierarchy in hierarchies]):
         raise ValueError("Expected canonical natural organ/hierarchy layout")
     rendered = {}
     for column in columns[2:]:
@@ -59,9 +60,9 @@ def save_natural_table(frame: pd.DataFrame, path: Path, *, organs=None, preview:
              fill="#E3EDF4", bold=True, size=11.)
         for offset, label in enumerate(("JS (bits)", "CQ", "ΔEI (bits)")):
             cell(start + offset, n, label, fill="#F2F6F9", size=10.)
-    labels = {"spot->seurat_k150":"Spot → K150", "seurat_k150->seurat_k40":"K150 → K40",
-              "spot->seurat_k40":"Spot → K40", "spot->seurat_k10":"Spot → K10"}
-    group_size = len(NATURAL_HIERARCHIES)
+    labels = {hierarchy: " → ".join(map(natural_scale_label, hierarchy.split("->")))
+              for hierarchy in hierarchies}
+    group_size = len(hierarchies)
     for index, (_, row) in enumerate(frame.iterrows()):
         bottom = n - index - 1
         fill = "white" if (index // group_size) % 2 == 0 else "#F8FAFC"
@@ -73,10 +74,10 @@ def save_natural_table(frame: pd.DataFrame, path: Path, *, organs=None, preview:
              fill="#F0F5F8", bold=True, size=12.)
     fig.text(.025, .975, ("LAYOUT PREVIEW · " if preview else "") + "Natural coarse graining | JS · CQ · ΔEI",
              fontsize=17., color=ink, va="top")
-    fig.text(.025, .91, "Fixed α = 0.20 · Three developmental time pairs",
+    fig.text(.025, .91, f"Fixed α = 0.20 · {len(PAIRS)} time pairs",
              fontsize=10.5, color="#526778", va="top")
     fig.text(.025, .03, "Layout only · — = not computed · no experimental values" if preview else
-             "GRN: legacy_nmf · CCI: laplacian_hks · KL+OT · K150→K40: soft spot-overlap",
+             "GRN: legacy_nmf · CCI: laplacian_hks · KL+OT · " + labels[hierarchies[1]] + ": soft spot-overlap",
              fontsize=9.5, color="#8A5529" if preview else "#526778")
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path.with_suffix(".png"), dpi=200, bbox_inches="tight", facecolor="white")
@@ -343,9 +344,8 @@ def _save_triplet_layout(frame: pd.DataFrame, path: Path, *, title: str, subtitl
 
 
 def _coordinates(data_root: Path, scale: str, time: str, organ: str = "heart") -> pd.DataFrame:
-    stem={"seurat_k150":"seurat150","seurat_k40":"seurat","seurat_k10":"seurat10"}[scale]
-    from mignet_ce.io.organ_paths import organ_h5ad_dir
-    path=organ_h5ad_dir(Path(data_root)/scale, organ, f"{stem}_{organ}_{time}_spot_domain_map.csv")
+    from mignet_ce.io.organ_paths import resolve_organ_paths
+    path=resolve_organ_paths(data_root, scale, organ, time)["map"]
     if not path.is_file():
         raise FileNotFoundError(f"Real coordinate map is required: {path}")
     df=pd.read_csv(path, dtype={"spot_id":str,"domain_id":str})
@@ -374,20 +374,23 @@ def _stage_data(data_root:Path, stage:str, scale:str, organ: str = "heart") -> p
     return d[["spot_id","domain_id","x","y"]]
 
 
-def draw_natural_figure(data_root: Path, ei_grid: pd.DataFrame, time_pair: str, path: Path, *, require_k10: bool=True, draft: bool=False, preview_notice: str | None = None, organ: str = "heart", experiment=None) -> None:
+def draw_natural_figure(data_root: Path, ei_grid: pd.DataFrame, time_pair: str, path: Path, *, require_k10: bool=True, draft: bool=False, preview_notice: str | None = None, organ: str = "heart", experiment=None, layers=None) -> None:
+    from .tables import natural_scale_label
+    _, fine, coarse = layers or ("spot", "seurat_k150", "seurat_k40")
     match=ei_grid[ei_grid["Time pair"].eq(time_pair)]
     if len(match)!=1:raise ValueError("Missing measured time pair " + time_pair)
     gains={col.replace(" -> "," -> "):float(match.iloc[0][col]) for col in match.columns if "->" in col and col!="Time pair"}
     t,tp=time_pair.split("->")
     kw=dict(source_stage=experiment.stage_labels[t] if experiment else t,target_stage=experiment.stage_labels[tp] if experiment else tp,
-            source_spot=_stage_data(data_root,t,"seurat_k40",organ),target_spot=_stage_data(data_root,tp,"seurat_k40",organ),
-            source_k150=_stage_data(data_root,t,"seurat_k150",organ),target_k150=_stage_data(data_root,tp,"seurat_k150",organ),
-            source_k40=_stage_data(data_root,t,"seurat_k40",organ),target_k40=_stage_data(data_root,tp,"seurat_k40",organ),
+            source_spot=_stage_data(data_root,t,coarse,organ),target_spot=_stage_data(data_root,tp,coarse,organ),
+            source_k150=_stage_data(data_root,t,fine,organ),target_k150=_stage_data(data_root,tp,fine,organ),
+            source_k40=_stage_data(data_root,t,coarse,organ),target_k40=_stage_data(data_root,tp,coarse,organ),
             gains=gains,output_path=Path(path).with_suffix(".png"),demo=draft,preview_notice=preview_notice)
     if require_k10:
         kw.update(source_k10=_stage_data(data_root,t,"seurat_k10"),target_k10=_stage_data(data_root,tp,"seurat_k10"))
         render_figure1_k10(**kw)
-    else:render_figure1(**kw, organ=experiment.organ_labels[organ] if experiment else organ)
+    else:render_figure1(**kw, organ=experiment.organ_labels[organ] if experiment else organ,
+                        level_labels=(natural_scale_label(fine), natural_scale_label(coarse)))
 
 
 def draw_optimal_figure(data_root: Path, input_scale: str, time_pair: str, run_dir: Path, trained_delta: float, path: Path, *, draft: bool=False, organ: str = "heart", method_label: str = "Formal two-stage", preview_notice: str | None = None, experiment=None) -> None:

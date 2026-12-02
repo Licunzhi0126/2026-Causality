@@ -6,14 +6,23 @@ A flat H5AD fallback supports old exports, but ambiguous duplicate layouts fail.
 """
 from __future__ import annotations
 from pathlib import Path
+import re
 
 STEMS = {"spot": "spot", "seurat_k150": "seurat150", "seurat_k40": "seurat", "seurat_k10": "seurat10"}
 
 
-def sample_stem(scale: str, organ: str, stage: str) -> str:
-    if scale not in STEMS:
+def seurat_k(scale: str) -> int:
+    match = re.fullmatch(r"seurat_k([1-9][0-9]*)", scale)
+    if match is None or int(match[1]) < 2:
         raise ValueError(f"Unknown input scale {scale!r}")
-    return f"{STEMS[scale]}_{organ}_{stage}"
+    return int(match[1])
+
+
+def sample_stem(scale: str, organ: str, stage: str) -> str:
+    prefix = STEMS.get(scale)
+    if prefix is None:
+        prefix = f"seurat{seurat_k(scale)}"
+    return f"{prefix}_{organ}_{stage}"
 
 
 def organ_h5ad_dir(root: Path, organ: str, filename: str) -> Path:

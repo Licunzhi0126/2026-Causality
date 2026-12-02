@@ -190,6 +190,7 @@ def _stack_stage(
     *,
     stage: str,
     max_connectors: int | None = None,
+    level_labels: tuple[str, str] = ("K150", "K40"),
 ) -> None:
     coords = _norm_xy(spot)[["spot_id", "xn", "yn"]]
     yscale = 0.34
@@ -200,8 +201,8 @@ def _stack_stage(
     _draw_centroid_mapping(ax, spot, k150, "domain_id", 0., 1., cmap="tab20")
     _draw_centroid_mapping(ax, spot, k40, "domain_id", 1., 2., cmap="tab20b")
     ax.text(-0.08, offsets["spot"] + 0.16, "Spot", ha="right", va="center", fontsize=8.4, color=TEXT)
-    ax.text(-0.08, offsets["k150"] + 0.16, "K150", ha="right", va="center", fontsize=8.4, color=TEXT)
-    ax.text(-0.08, offsets["k40"] + 0.16, "K40", ha="right", va="center", fontsize=8.4, color=TEXT)
+    ax.text(-0.08, offsets["k150"] + 0.16, level_labels[0], ha="right", va="center", fontsize=8.4, color=TEXT)
+    ax.text(-0.08, offsets["k40"] + 0.16, level_labels[1], ha="right", va="center", fontsize=8.4, color=TEXT)
     ax.set_xlim(-0.14, 1.04)
     ax.set_ylim(-0.12, 2.46)
     _clean(ax)
@@ -285,6 +286,7 @@ def render_figure1(
     dpi: int = 300,
     preview_notice: str | None = None,
     organ: str = "heart",
+    level_labels: tuple[str, str] = ("K150", "K40"),
 ) -> None:
     set_asset_style()
     fig = plt.figure(figsize=(18.6, 7.0))
@@ -296,9 +298,9 @@ def render_figure1(
     ax_gain = fig.add_subplot(gs[0, 4])
 
     draw_context(ax_context, full_slice_source, source_spot, f"{stage_title(source_stage)} sample", organ=organ)
-    _stack_stage(ax_source, source_spot, source_k150, source_k40, stage=source_stage)
+    _stack_stage(ax_source, source_spot, source_k150, source_k40, stage=source_stage, level_labels=level_labels)
     _draw_pij_arrows(ax_arrow)
-    _stack_stage(ax_target, target_spot, target_k150, target_k40, stage=target_stage)
+    _stack_stage(ax_target, target_spot, target_k150, target_k40, stage=target_stage, level_labels=level_labels)
 
     ax_gain.set_xlim(0, 5.20)
     ax_gain.set_ylim(-0.12, 2.46)
@@ -306,14 +308,15 @@ def render_figure1(
 
     # Inner braces share the same x-position and both open left, toward the hierarchy.
     # A small gap around K150 prevents their stems from visually colliding.
-    g_s150 = gains.get("Spot -> K150", np.nan)
-    g_15040 = gains.get("K150 -> K40", np.nan)
-    g_s40 = gains.get("Spot -> K40", np.nan)
+    fine, coarse = level_labels
+    g_s150 = gains.get(f"Spot -> {fine}", np.nan)
+    g_15040 = gains.get(f"{fine} -> {coarse}", np.nan)
+    g_s40 = gains.get(f"Spot -> {coarse}", np.nan)
     _inward_brace(
         ax_gain, .195, 1.145, x=0.48,
         text=(
-            r"$\Delta EI$ (Spot $\rightarrow$ K150)" "\n"
-            r"$= EI(K150)-EI(Spot)$" "\n"
+            rf"$\Delta EI$ (Spot $\rightarrow$ {fine})" "\n"
+            rf"$= EI({fine})-EI(Spot)$" "\n"
             f"= {_metric_value(g_s150)}"
         ),
         depth=0.18, text_offset=0.20, fontsize=7.3,
@@ -321,8 +324,8 @@ def render_figure1(
     _inward_brace(
         ax_gain, 1.195, 2.145, x=0.48,
         text=(
-            r"$\Delta EI$ (K150 $\rightarrow$ K40)" "\n"
-            r"$= EI(K40)-EI(K150)$" "\n"
+            rf"$\Delta EI$ ({fine} $\rightarrow$ {coarse})" "\n"
+            rf"$= EI({coarse})-EI({fine})$" "\n"
             f"= {_metric_value(g_15040)}"
         ),
         depth=0.18, text_offset=0.20, fontsize=7.3,
@@ -332,8 +335,8 @@ def render_figure1(
     _inward_brace(
         ax_gain, .17, 2.17, x=3.34,
         text=(
-            r"Total $\Delta EI$ (Spot $\rightarrow$ K40)" "\n"
-            r"$= EI(K40)-EI(Spot)$" "\n"
+            rf"Total $\Delta EI$ (Spot $\rightarrow$ {coarse})" "\n"
+            rf"$= EI({coarse})-EI(Spot)$" "\n"
             f"= {_metric_value(g_s40)}"
         ),
         depth=0.24, text_offset=0.22, fontsize=7.5,

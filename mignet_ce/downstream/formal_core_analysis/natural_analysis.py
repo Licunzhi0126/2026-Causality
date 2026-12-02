@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from mignet_ce.io.organ_paths import resolve_organ_paths
+from mignet_ce.io.organ_paths import resolve_organ_paths, seurat_k
 from .methods import ORGANS
 from mignet_ce.io.experiment_spec import ExperimentSpec, validate_scopes, bind_experiment
 
@@ -50,8 +50,11 @@ class NaturalAnalysisConfig:
     tau: float = .8
 
     def validate(self) -> None:
-        if self.organ not in (self.experiment.organs if self.experiment else ORGANS) or tuple(self.layers) not in (LAYERS, LEGACY_LAYERS):
-            raise ValueError("Formal natural reports require a supported organ and Spot/K150/K40; explicit historical K10 configs remain readable")
+        if (self.organ not in (self.experiment.organs if self.experiment else ORGANS)
+                or len(self.layers) < 3 or self.layers[0] != "spot" or len(set(self.layers)) != len(self.layers)):
+            raise ValueError("Formal natural analysis requires a supported scope, Spot and distinct Seurat layers")
+        for layer in self.layers[1:]:
+            seurat_k(layer)
         if not np.isfinite(self.alpha) or abs(self.alpha - .20) > 1e-12:
             raise ValueError("Formal natural analysis requires fixed alpha=.20")
         if not self.pairs or len(set(self.pairs)) != len(self.pairs) or not set(self.pairs) <= set(self.experiment.pairs if self.experiment else PAIRS):
@@ -61,7 +64,9 @@ class NaturalAnalysisConfig:
 
     @property
     def protocol(self) -> str:
-        return LEGACY_PROTOCOL if tuple(self.layers) == LEGACY_LAYERS else PROTOCOL
+        if tuple(self.layers) == LEGACY_LAYERS:
+            return LEGACY_PROTOCOL
+        return PROTOCOL if tuple(self.layers) == LAYERS else "formal_core_natural_fixed_alpha_candidate_layers"
 
     def scientific_config(self) -> dict:
         fields = asdict(self)
@@ -106,7 +111,7 @@ def source_fingerprints(cfg: NaturalAnalysisConfig) -> dict:
             for key, path in source_files(cfg).items()}
 
 
-def _units_and_mappings(cfg: NaturalAnalysisConfig) -> tuple[dict, dict]:
+def _units_and_mappings(cfg: NaturalAnalysisConfig, *, check_candidate_sizes: bool = False) -> tuple[dict, dict]:
     from mignet_ce.io.h5ad_h5py import read_h5ad_axis_names
     from mignet_ce.io.loaders import read_commot_index
     import scipy.sparse as sp
@@ -118,6 +123,8 @@ def _units_and_mappings(cfg: NaturalAnalysisConfig) -> tuple[dict, dict]:
             ids = list(map(str, read_h5ad_axis_names(files["h5ad"])[0]))
             if not ids or len(ids) != len(set(ids)):
                 raise ValueError(f"Empty/duplicate H5AD unit IDs: {files['h5ad']}")
+            if check_candidate_sizes and layer != "spot" and len(ids) != seurat_k(layer):
+                raise ValueError(f"Unit count {len(ids)} does not match {layer}: {files['h5ad']}")
             indexed = list(map(str, read_commot_index(files["cci_index"])))
             if indexed != ids:
                 raise ValueError(f"CCI index does not match H5AD row order: {files['cci_index']}")
@@ -138,20 +145,18 @@ def _units_and_mappings(cfg: NaturalAnalysisConfig) -> tuple[dict, dict]:
             columns = {value: index for index, value in enumerate(units[(layer, stage)])}
             labels = frame.set_index("spot_id").loc[units[("spot", stage)], "domain_id"].map(columns).to_numpy(int)
             mappings[(layer, stage)] = np.eye(len(columns), dtype=float)[labels]
-    for stage in _times(cfg):
-        overlap = mappings[("seurat_k150", stage)].T @ mappings[("seurat_k40", stage)]
-        mappings[("k150_to_k40", stage)] = overlap / overlap.sum(axis=1, keepdims=True)
     return units, mappings
 
 
-def inspect_source_inputs(cfg: NaturalAnalysisConfig, *, figure_pair: str | None = None) -> dict:
+def inspect_source_inputs(cfg: NaturalAnalysisConfig, *, figure_pair: str | None = None,
+                          check_candidate_sizes: bool = False) -> dict:
     """Read-only input/order/mapping checks; never extract features or write files."""
     files = source_files(cfg)
     missing = [str(path) for path in files.values() if not path.is_file()]
     issues = []
     if not missing:
         try:
-            _units_and_mappings(cfg)
+            _units_and_mappings(cfg, check_candidate_sizes=check_candidate_sizes)
             if figure_pair:
                 for layer in cfg.layers[1:]:
                     for stage in figure_pair.split("->"):
@@ -205,7 +210,7 @@ def _prepare_inputs(cfg: NaturalAnalysisConfig) -> tuple[dict, dict, dict]:
     return states, lap, mappings
 
 
-def _measure(cfg: NaturalAnalysisConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _measure(cfg: NaturalAnalysisConfig, *, macro_pairs=None) -> tuple[pd.DataFrame, pd.DataFrame]:
     from mignet_ce.grn_representation import GRNFeatureConfig, GRNPairEnhancer
     from mignet_ce.pij.compare._shared.kl import pairwise_feature_kl
     from mignet_ce.pij.compare._shared.ng_kl_ot import canonical_ng_pij_from_cost_numpy, mix_ng_cost_numpy
@@ -215,6 +220,14 @@ def _measure(cfg: NaturalAnalysisConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
     from .closure_js import direct_js_bits
 
     states, lap, maps = _prepare_inputs(cfg)
+    macro_pairs = tuple(macro_pairs) if macro_pairs is not None else ((cfg.layers[1], cfg.layers[2]),)
+    for lower, upper in macro_pairs:
+        for stage in _times(cfg):
+            overlap = maps[(lower, stage)].T @ maps[(upper, stage)]
+            maps[((lower, upper), stage)] = overlap / overlap.sum(axis=1, keepdims=True)
+    hierarchies = [("spot", layer, layer, "spot_domain_one_hot") for layer in cfg.layers[1:]]
+    hierarchies += [(lower, upper, (lower, upper), "spot_overlap_soft_contingency")
+                    for lower, upper in macro_pairs]
     ei_rows, cq_rows = [], []
     selector = {"grn_feature": "legacy_nmf", "cci_feature": "laplacian_hks",
                 "transition": "KL+OT", "alpha": cfg.alpha}
@@ -240,8 +253,6 @@ def _measure(cfg: NaturalAnalysisConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
             ei_rows.append({**selector, "time_pair": pair, "layer": layer, "EI_bits": eis[layer],
                             "GRN_cost_share": shares[layer],
                             "sinkhorn_residual": float(meta["sinkhorn"]["max_absolute_marginal_residual"])})
-        hierarchies = [("spot", layer, layer, "spot_domain_one_hot") for layer in cfg.layers[1:]]
-        hierarchies.append(("seurat_k150", "seurat_k40", "k150_to_k40", "spot_overlap_soft_contingency"))
         for lower, upper, key, mapping_method in hierarchies:
             src, dst = maps[(key, t)], maps[(key, tp)]
             budget = information_closure_budget(kernels[lower], src, dst)
@@ -318,6 +329,8 @@ def load_natural_results(root: Path, cfg: NaturalAnalysisConfig | None = None,
 
 def run(cfg: NaturalAnalysisConfig, *, resume: bool = False) -> dict:
     cfg.validate()
+    if tuple(cfg.layers) not in (LAYERS, LEGACY_LAYERS):
+        raise ValueError("Use run_pipeline --stage natural --k-candidates for custom Seurat layers")
     out = Path(cfg.output_root)
     if out.exists() and any(out.iterdir()):
         if not resume:

@@ -18,7 +18,7 @@ import pandas as pd
 import scipy.sparse as sp
 
 from mignet_ce.config import LAYER_SPECS, LayerSpec
-from mignet_ce.io.organ_paths import organ_h5ad_dir
+from mignet_ce.io.organ_paths import organ_h5ad_dir, seurat_k
 from mignet_ce.io.h5ad_h5py import read_h5ad_axis_names, read_h5ad_csr_matrix, read_h5ad_spatial
 
 
@@ -92,6 +92,8 @@ class LayerDataResolver:
         try:
             return LAYER_SPECS[layer]
         except KeyError as exc:
+            if re.fullmatch(r"seurat_k[1-9][0-9]*", layer):
+                return LayerSpec(name=layer, sample_prefix=f"seurat{seurat_k(layer)}")
             raise ValueError(f"Unsupported layer {layer!r}. Expected one of {sorted(LAYER_SPECS)}.") from exc
 
 
