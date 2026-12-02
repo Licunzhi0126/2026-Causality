@@ -15,6 +15,7 @@ import json
 import shlex
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from .methods import METHODS, ORGANS, expected_conditions
@@ -43,6 +44,8 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--experiment-config", type=Path)
     p.add_argument("--k-candidates", type=Path, help="Run adaptive fine/coarse K search in --stage natural")
     p.add_argument("--stage", choices=("all", "natural", "optimal"), default="all")
+    p.add_argument("--adjacent-pairs-only", action="store_true",
+                   help="Use consecutive stages from the experiment config for the natural K search")
     p.add_argument("--organs", nargs="+", default=None)
     p.add_argument("--output-root", type=Path, required=True)
     p.add_argument("--maturity-mode", choices=("existing", "native"), default="existing",
@@ -387,7 +390,20 @@ def audit_finished_method(output_root: Path, method: str, organ: str = "heart", 
 
 def main(argv: list[str] | None = None) -> int:
     a = build_argparser().parse_args(argv)
+    figure_pair = a.figure_pair
+    if a.adjacent_pairs_only:
+        if a.stage != "natural" or a.experiment_config is None or a.k_candidates is None:
+            raise SystemExit("--adjacent-pairs-only requires --stage natural, --experiment-config and --k-candidates")
+        # Validate the requested figure pair against the effective profile below.
+        a.figure_pair = None
     bind_experiment(a)
+    if a.adjacent_pairs_only:
+        stages = a.experiment.time_points
+        a.experiment = replace(a.experiment, pairs=tuple(zip(stages, stages[1:])))
+        pair_labels = a.experiment.pair_labels
+        a.figure_pair = figure_pair or pair_labels[min(1, len(pair_labels) - 1)]
+        if a.figure_pair not in pair_labels:
+            raise SystemExit("Figure pair must be adjacent in the selected experiment")
     if a.k_candidates is not None:
         from .k_search import run_search
         return run_search(a)

@@ -113,7 +113,7 @@ python -B -u data_factory/scripts/run_species_factory.py \
 
 ```bash
 python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
-  --stage natural --experiment-config configs/datasets/zebrafish_regenerate_k_search.json \
+  --stage natural --adjacent-pairs-only --experiment-config configs/datasets/zebrafish_regenerate_k_search.json \
   --k-candidates configs/natural_k_candidates.json \
   --data-root /home/jovyan/public/datasets/zebrafish-regenerate \
   --cci-root /home/jovyan/public/datasets/zebrafish-regenerate/cci \
@@ -122,7 +122,7 @@ python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
   --figure-pair '7->14' --resume
 ```
 
-自然分析有 7 个时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
+自然分析有 7 个相邻时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
 
 ### 2. 斑马鱼发育
 
@@ -174,7 +174,7 @@ python -B -u data_factory/scripts/run_species_factory.py \
 
 ```bash
 python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
-  --stage natural --experiment-config configs/datasets/zebrafish_hpf_k_search.json \
+  --stage natural --adjacent-pairs-only --experiment-config configs/datasets/zebrafish_hpf_k_search.json \
   --k-candidates configs/natural_k_candidates.json \
   --data-root /home/jovyan/public/datasets/zebrafish_hpf \
   --cci-root /home/jovyan/public/datasets/zebrafish_hpf/cci \
@@ -183,7 +183,7 @@ python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
   --figure-pair '12->18' --resume
 ```
 
-自然分析有 15 个时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
+自然分析有 5 个相邻时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
 
 ### 3. 蝾螈端脑
 
@@ -233,7 +233,7 @@ python -B -u data_factory/scripts/run_species_factory.py \
 
 ```bash
 python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
-  --stage natural --experiment-config configs/datasets/salamandrid_44_54_57.json \
+  --stage natural --adjacent-pairs-only --experiment-config configs/datasets/salamandrid_44_54_57.json \
   --k-candidates configs/natural_k_candidates.json \
   --data-root /home/jovyan/public/datasets/salamandrid \
   --cci-root /home/jovyan/public/datasets/salamandrid/cci \
@@ -242,7 +242,7 @@ python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
   --figure-pair '54->57' --resume
 ```
 
-自然分析有 3 个时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
+自然分析有 2 个相邻时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
 
 ### 4. 小鼠肺
 
@@ -294,7 +294,7 @@ python -B -u data_factory/scripts/run_species_factory.py \
 
 ```bash
 python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
-  --stage natural --experiment-config configs/datasets/mouse_lung_k_search.json \
+  --stage natural --adjacent-pairs-only --experiment-config configs/datasets/mouse_lung_k_search.json \
   --k-candidates configs/natural_k_candidates.json \
   --data-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory \
   --cci-root /home/jovyan/public/datasets/Mouse-embryo/E1S1_domain_factory/cci \
@@ -303,7 +303,7 @@ python -B -u -m mignet_ce.downstream.formal_core_analysis.run_pipeline \
   --figure-pair '12.5->13.5' --resume
 ```
 
-自然分析有 3 个时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
+自然分析有 2 个相邻时间对。结果目录内的 `natural_output_manifest.json` 应显示 `natural_complete`。
 
 ### R 失败后的恢复
 
