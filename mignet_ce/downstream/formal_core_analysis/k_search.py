@@ -20,6 +20,10 @@ from .tables import NATURAL_TABLE, build_ei_grid, build_natural_report_grid, nat
 PROTOCOL = "formal_core_natural_k_search_v1"
 
 
+def valid_k_combinations(groups):
+    return tuple((fine, coarse) for fine, coarse in product(*groups) if fine > coarse)
+
+
 def summarize_candidates(ei: pd.DataFrame, experiment, groups):
     pairs = experiment.pair_labels
     candidates = {f"seurat_k{k}": (group, k)
@@ -39,7 +43,7 @@ def summarize_candidates(ei: pd.DataFrame, experiment, groups):
                          "EI_spot_bits": wide.at[pair, "spot"], "EI_K_bits": wide.at[pair, layer],
                          "delta_EI_bits": delta.at[pair, layer]})
     scores = []
-    for fine, coarse in product(*groups):
+    for fine, coarse in valid_k_combinations(groups):
         gains = delta[[f"seurat_k{fine}", f"seurat_k{coarse}"]]
         both = gains.gt(0).all(axis=1)
         stepwise = both & gains.iloc[:, 1].gt(gains.iloc[:, 0])
@@ -92,6 +96,7 @@ def run_search(args) -> int:
             or args.sensitivity_root is not None or args.skip_render):
         raise ValueError("--k-candidates requires --stage natural, one scope and an experiment config")
     groups = load_candidate_ks(args.k_candidates, spec)
+    combinations = valid_k_combinations(groups)
     layers = ("spot", *(f"seurat_k{k}" for group in groups for k in group))
     out = args.output_root
     cfg = NaturalAnalysisConfig(
@@ -105,7 +110,7 @@ def run_search(args) -> int:
     plan = {"status": "dry_run" if args.dry_run else "preflight", "protocol": PROTOCOL,
             "experiment": spec.metadata(), "layers": list(layers), "pairs": list(spec.pair_labels),
             "expected_candidate_ei_rows": len(layers) * len(spec.pairs),
-            "expected_combinations": len(groups[0]) * len(groups[1]), "inputs": source}
+            "expected_combinations": len(combinations), "inputs": source}
     print(json.dumps(plan, ensure_ascii=False, indent=2), flush=True)
     if args.dry_run or not source["ready"]:
         return 0 if source["ready"] else 2
@@ -127,8 +132,8 @@ def run_search(args) -> int:
     if out.exists():
         raise FileExistsError(f"Incomplete natural output already exists: {out}")
 
-    ei, cq = _measure(cfg, macro_pairs=product(
-        (f"seurat_k{k}" for k in groups[0]), (f"seurat_k{k}" for k in groups[1])))
+    ei, cq = _measure(cfg, macro_pairs=[(f"seurat_k{fine}", f"seurat_k{coarse}")
+                                        for fine, coarse in combinations])
     detail, ranked, selected = summarize_candidates(ei, spec, groups)
     selected_ei = ei.loc[ei.layer.isin(selected)]
     selected_cq = cq.loc[cq.hierarchy.isin(natural_hierarchies(selected))]

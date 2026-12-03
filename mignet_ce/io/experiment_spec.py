@@ -96,8 +96,10 @@ def load_candidate_ks(path: Path, experiment: ExperimentSpec) -> tuple[tuple[int
                 or len(values) != len(set(values))):
             raise ValueError("Candidate K lists require unique integers >= 2")
     fine, coarse = tuple(groups["fine"]), tuple(groups["coarse"])
-    if min(fine) <= max(coarse):
-        raise ValueError("Every fine K must exceed every coarse K")
+    if set(fine) & set(coarse):
+        raise ValueError("Candidate K values must be unique across levels")
+    if max(fine) <= min(coarse):
+        raise ValueError("At least one fine K must exceed a coarse K")
     return fine, coarse
 
 
