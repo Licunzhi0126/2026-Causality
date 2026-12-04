@@ -1,0 +1,20 @@
+{
+  "dataset_id": "salamandrid_development_meta_k_search",
+  "species": "salamandrid",
+  "organs": ["telencephalon"],
+  "time_points": ["44", "54", "57", "100", "200", "300"],
+  "pairs": [["44", "54"], ["54", "57"], ["57", "100"], ["100", "200"], ["200", "300"]],
+  "organ_labels": {"telencephalon": "Telencephalon"},
+  "stage_labels": {
+    "44": "Stage44", "54": "Stage54", "57": "Stage57",
+    "100": "Juvenile", "200": "Adult", "300": "Meta"
+  },
+  "raw_files": {
+    "44": "Stage44.h5ad", "54": "Stage54.h5ad", "57": "Stage57.h5ad",
+    "100": "Control_Juv.h5ad", "200": "Adult.h5ad", "300": "Meta.h5ad"
+  },
+  "gene_column": "Gene",
+  "output_layout": "flat",
+  "min_cell_pct": 0.05,
+  "distance_threshold": 200
+}

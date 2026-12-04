@@ -1,0 +1,13 @@
+{
+  "dataset_id": "mouse_lung_late_k_search",
+  "species": "mouse",
+  "organs": ["lung"],
+  "time_points": ["14.5", "15.5", "16.5"],
+  "pairs": [["14.5", "15.5"], ["15.5", "16.5"]],
+  "organ_labels": {"lung": "Lung"},
+  "stage_labels": {"14.5": "E14.5", "15.5": "E15.5", "16.5": "E16.5"},
+  "raw_files": {},
+  "output_layout": "nested",
+  "min_cell_pct": 0.05,
+  "distance_threshold": 200
+}

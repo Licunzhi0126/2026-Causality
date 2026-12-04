@@ -1,0 +1,14 @@
+{
+  "dataset_id": "salamandrid_meta_k_search",
+  "species": "salamandrid",
+  "organs": ["telencephalon"],
+  "time_points": ["200", "300"],
+  "pairs": [["200", "300"]],
+  "organ_labels": {"telencephalon": "Telencephalon"},
+  "stage_labels": {"200": "Adult", "300": "Meta"},
+  "raw_files": {"200": "Adult.h5ad", "300": "Meta.h5ad"},
+  "gene_column": "Gene",
+  "output_layout": "flat",
+  "min_cell_pct": 0.05,
+  "distance_threshold": 200
+}
