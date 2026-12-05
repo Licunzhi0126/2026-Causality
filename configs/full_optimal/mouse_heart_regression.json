@@ -1,0 +1,54 @@
+{
+  "experiments": [
+    {
+      "dataset_id": "mouse_heart",
+      "species": "mouse",
+      "organ": "heart",
+      "input_scale": "spot",
+      "pairs": [
+        [
+          "11.5",
+          "12.5"
+        ]
+      ],
+      "seeds": [
+        42
+      ],
+      "prototype_k": [
+        40
+      ],
+      "samples": {
+        "11.5": {
+          "h5ad": "../../data/mouse_embyro/E1S1_domain_factory/spot/heart/spot_heart_11.5.h5ad",
+          "cci": {
+            "matrix": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_11.5_CCI_total.npz",
+            "index": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_11.5_index.tsv"
+          },
+          "grn": {
+            "edges": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_11.5/grn_edges.csv",
+            "vim": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_11.5/grn_vim.npy",
+            "summary": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_11.5/grn_summary.tsv"
+          }
+        },
+        "12.5": {
+          "h5ad": "../../data/mouse_embyro/E1S1_domain_factory/spot/heart/spot_heart_12.5.h5ad",
+          "cci": {
+            "matrix": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_12.5_CCI_total.npz",
+            "index": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_12.5_index.tsv"
+          },
+          "grn": {
+            "edges": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_12.5/grn_edges.csv",
+            "vim": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_12.5/grn_vim.npy",
+            "summary": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_12.5/grn_summary.tsv"
+          }
+        },
+        "13.5": {
+          "h5ad": "../../data/mouse_embyro/E1S1_domain_factory/spot/heart/spot_heart_13.5.h5ad"
+        },
+        "14.5": {
+          "h5ad": "../../data/mouse_embyro/E1S1_domain_factory/spot/heart/spot_heart_14.5.h5ad"
+        }
+      }
+    }
+  ]
+}

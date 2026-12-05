@@ -1,0 +1,81 @@
+{
+  "data_base": "/home/jovyan/public/datasets",
+  "training": {
+    "prototype_k": [40, 40, 10],
+    "seed": 42,
+    "epochs": 1500,
+    "knn_k": 30,
+    "local_dims": 2,
+    "local_graph_mode": "all_features",
+    "seed_by_pair": {
+      "salamandrid": {"57->100": {"spot": 43}}
+    },
+    "keff_recovery": {
+      "salamandrid": {"100->200": ["spot"]}
+    }
+  },
+  "datasets": [
+    {
+      "id": "zebrafish_regenerate",
+      "title": "Zebrafish heart regeneration",
+      "profile": "../datasets/zebrafish_regenerate_k_search.json",
+      "factory": "zebrafish-regenerate",
+      "references": "references_natural_k_v1",
+      "organ": "heart",
+      "pairs": [["0.5", "1"], ["1", "3"]],
+      "level_k": [350, 175],
+      "prototype_k": [40, 40, 40]
+    },
+    {
+      "id": "mouse_heart",
+      "title": "Mouse heart",
+      "profile": "../datasets/mouse_default.json",
+      "factory": "Mouse-embryo/E1S1_domain_factory",
+      "mouse_raw": "Mouse-embryo/E1S1",
+      "organ": "heart",
+      "pairs": [["11.5", "12.5"], ["12.5", "13.5"]],
+      "level_k": [150, 40]
+    },
+    {
+      "id": "mouse_brain",
+      "title": "Mouse brain",
+      "profile": "../datasets/mouse_default.json",
+      "factory": "Mouse-embryo/E1S1_domain_factory",
+      "mouse_raw": "Mouse-embryo/E1S1",
+      "organ": "brain",
+      "pairs": [["11.5", "12.5"], ["12.5", "13.5"]],
+      "level_k": [150, 40]
+    },
+    {
+      "id": "mouse_lung",
+      "title": "Mouse lung",
+      "profile": "../datasets/mouse_lung_late_k_search.json",
+      "factory": "Mouse-embryo/E1S1_domain_factory",
+      "mouse_raw": "Mouse-embryo/E1S1",
+      "organ": "lung",
+      "pairs": [["14.5", "15.5"], ["15.5", "16.5"]],
+      "level_k": [250, 60],
+      "prototype_k": [40, 40, 40]
+    },
+    {
+      "id": "zebrafish_hpf",
+      "title": "Zebrafish embryonic development",
+      "profile": "../datasets/zebrafish_hpf_k_search.json",
+      "factory": "zebrafish_hpf",
+      "organ": "section",
+      "pairs": [["3.3", "5.25"], ["5.25", "10"]],
+      "level_k": [500, 400],
+      "prototype_k": [40, 100, 100]
+    },
+    {
+      "id": "salamandrid",
+      "title": "Salamander telencephalon development",
+      "profile": "../datasets/salamandrid_development_k_search.json",
+      "factory": "salamandrid",
+      "organ": "telencephalon",
+      "pairs": [["57", "100"], ["100", "200"]],
+      "level_k": [250, 100],
+      "prototype_k": [40, 40, 40]
+    }
+  ]
+}

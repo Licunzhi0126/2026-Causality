@@ -1,0 +1,47 @@
+{
+  "experiments": [
+    {
+      "dataset_id": "mouse_heart",
+      "species": "mouse",
+      "organ": "heart",
+      "input_scale": "spot",
+      "pairs": [
+        [
+          "11.5",
+          "12.5"
+        ]
+      ],
+      "prototype_k": [
+        20,
+        40,
+        60
+      ],
+      "samples": {
+        "11.5": {
+          "h5ad": "../../data/mouse_embyro/E1S1_domain_factory/spot/heart/spot_heart_11.5.h5ad",
+          "cci": {
+            "matrix": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_11.5_CCI_total.npz",
+            "index": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_11.5_index.tsv"
+          },
+          "grn": {
+            "edges": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_11.5/grn_edges.csv",
+            "vim": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_11.5/grn_vim.npy",
+            "summary": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_11.5/grn_summary.tsv"
+          }
+        },
+        "12.5": {
+          "h5ad": "../../data/mouse_embyro/E1S1_domain_factory/spot/heart/spot_heart_12.5.h5ad",
+          "cci": {
+            "matrix": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_12.5_CCI_total.npz",
+            "index": "../../data/mouse_embyro/E1S1_domain_factory/cci_clean/spot/spot_heart_12.5_index.tsv"
+          },
+          "grn": {
+            "edges": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_12.5/grn_edges.csv",
+            "vim": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_12.5/grn_vim.npy",
+            "summary": "../../data/mouse_embyro/E1S1_domain_factory/grn/spot/spot_heart_12.5/grn_summary.tsv"
+          }
+        }
+      }
+    }
+  ]
+}
