@@ -1,0 +1,21 @@
+{
+  "spot_root": "data/BCD_PIJ",
+  "cluster_root": "data/BCD_PIJ_cluster_results",
+  "work_root": "output/bcd_clusters/prepare",
+  "commot_reference": "reference/COMMOT",
+  "cci_distance_threshold": 250.0,
+  "groups": {
+    "B1": {
+      "7": "GSM8281387_V10A20-072-B1.h5ad",
+      "21": "GSM8281399_V10A20-071-B1.h5ad"
+    },
+    "C1": {
+      "7": "GSM8281388_V10A20-072-C1.h5ad",
+      "21": "GSM8281400_V10A20-071-C1.h5ad"
+    },
+    "D1": {
+      "7": "GSM8281389_V10A20-072-D1.h5ad",
+      "21": "GSM8281401_V10A20-071-D1.h5ad"
+    }
+  }
+}

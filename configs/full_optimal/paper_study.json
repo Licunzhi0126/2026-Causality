@@ -6,13 +6,7 @@
     "epochs": 1500,
     "knn_k": 30,
     "local_dims": 2,
-    "local_graph_mode": "all_features",
-    "seed_by_pair": {
-      "salamandrid": {"57->100": {"spot": 43}}
-    },
-    "keff_recovery": {
-      "salamandrid": {"100->200": ["spot"]}
-    }
+    "local_graph_mode": "all_features"
   },
   "datasets": [
     {
@@ -73,8 +67,8 @@
       "profile": "../datasets/salamandrid_development_k_search.json",
       "factory": "salamandrid",
       "organ": "telencephalon",
-      "pairs": [["57", "100"], ["100", "200"]],
-      "level_k": [250, 100],
+      "pairs": [["44", "54"], ["54", "57"]],
+      "level_k": [500, 250],
       "prototype_k": [40, 40, 40]
     }
   ]
