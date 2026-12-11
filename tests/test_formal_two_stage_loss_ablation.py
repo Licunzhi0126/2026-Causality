@@ -144,6 +144,30 @@ def test_consistency_accepts_reported_roundoff_but_rejects_wrong_or_nonfinite_me
     assert not checkpoint_consistency(recorded, dict(recomputed, I_retained=.004002))["I_retained"]["passed"]
 
 
+def test_prototype_stops_each_stage_and_reuses_actual_stage1_history(tmp_path):
+    policy = {"gap_max": 1.0, "stage1_min": 3, "stage2_min": 3, "stage1_patience": 1,
+              "stage2_patience": 1, "stage1_min_delta": 10.0, "stage2_min_delta": 10.0,
+              "check_every": 1, "stability_window": 1, "cq_tolerance": 1.0, "delta_ei_tolerance": 10.0}
+    config = WYTFormalTwoStageConfig(k=4, out_dir=tmp_path / "full", hidden_dim=8, mid_dim=32,
+                                    epochs=12, stage1_ratio=.5, knn_k=2, log_every=8,
+                                    prototype_policy=policy)
+    prepared = _prepared_spot40()
+    result = train_deltaei_two_stage(prepared, config)
+    summary = json.loads((config.out_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["actual_stage1_epochs"] == summary["actual_stage2_epochs"] == 3
+    assert summary["stage1_stop_reason"] == summary["stage2_stop_reason"] == "plateau"
+    assert summary["resolved_checkpoint_keff_min"] is None
+    assert [r["stage"] for r in result.metrics] == ["stage1"] * 3 + ["stage2"] * 3
+    assert result.metrics[1]["L_within_dynamics"] is None and result.metrics[1]["weighted_within"] == 0
+
+    stage1 = replace(config, out_dir=tmp_path / "stage1", stage1_only=True)
+    train_deltaei_two_stage(prepared, stage1)
+    continued = replace(config, out_dir=tmp_path / "continued", stage1_source=stage1.out_dir / "best_ei.pt")
+    assert train_deltaei_two_stage(prepared, continued).metrics == result.metrics
+    recovered = replace(config, out_dir=tmp_path / "recovered")
+    assert finalize_two_stage_run(prepared, recovered, config.out_dir).metrics == result.metrics
+
+
 def test_finalize_restores_failed_export_without_training_and_rejects_wrong_weights(tmp_path, monkeypatch):
     import shutil
     import wyt_deltaei_coarse_grain.two_stage_trainer as trainer

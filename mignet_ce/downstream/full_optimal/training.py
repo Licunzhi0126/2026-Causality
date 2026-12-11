@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 from threading import Event, Thread
 import time
 
@@ -65,6 +66,10 @@ def run_training(payload, dependency, directory, device, ready_path):
         "--local-graph-mode", payload["local_graph_mode"],
         "--device", "cpu" if device == "cpu" else "cuda",
     ]
+    if "prototype_policy" in payload:
+        if pair["hks"].get("solver_policy", "legacy") != payload["hks_solver"]:
+            raise ValueError("Prepared inputs use a different HKS solver policy.")
+        arguments += ["--prototype-policy", json.dumps(payload["prototype_policy"])]
     with signal_cuda_ready(device, ready_path):
         train(arguments)
     write_json(run_dir / "reproducibility.json", {

@@ -44,9 +44,13 @@ def plot_history(frame, boundary, summary, metadata, directory):
         axis.set_xlabel("Epoch")
     joint = summary["best_joint_epoch"]
     selected = f"Selected Stage 2 checkpoint at {joint}" if joint is not None else "Stage 2 checkpoint unverified"
+    stop1, stop2 = summary.get("stage1_stop_reason"), summary.get("stage2_stop_reason")
+    counts = f"Stage 1: {len(stage1)} epochs  |  Stage 2: {len(stage2)} epochs"
+    if stop1 and stop2:
+        counts = f"Stage 1: {len(stage1)} ({stop1})  |  Stage 2: {len(stage2)} ({stop2})"
     figure.suptitle(
         f"{metadata['dataset_id']}  {metadata['source_time']} → {metadata['target_time']}  |  "
-        f"K={metadata['k']}  |  Stage 1: {len(stage1)} epochs  |  Stage 2: {len(stage2)} epochs\n"
+        f"K={metadata['k']}  |  {counts}\n"
         f"Stage 1 checkpoint at {summary['stage1_best_epoch']}  |  {selected}", fontsize=14,
     )
     directory.mkdir(parents=True, exist_ok=True)

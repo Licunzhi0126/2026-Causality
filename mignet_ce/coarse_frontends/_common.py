@@ -48,6 +48,7 @@ class CoarseFrontendRequest:
     cci_feature_method: str = "shared_nmf"
     cci_laplacian_components: int = 5
     cci_laplacian_normalized: bool = True
+    hks_solver: str = "legacy"
     alpha_cci: float = 0.01
     maturity_t: Path | None = None
     maturity_tp: Path | None = None
@@ -97,6 +98,10 @@ class CoarseFrontendRequest:
             raise ValueError("cci_feature_method must be shared_nmf or laplacian_hks.")
         if self.cci_laplacian_components <= 0:
             raise ValueError("cci_laplacian_components must be positive.")
+        if self.hks_solver not in {"legacy", "shift_invert"} or (
+            self.hks_solver != "legacy" and self.cci_feature_method != "laplacian_hks"
+        ):
+            raise ValueError("A non-legacy HKS solver requires laplacian_hks features.")
         if not 0.0 <= self.alpha_cci <= 1.0:
             raise ValueError("alpha_cci must lie in [0, 1].")
         if (self.maturity_t is None) != (self.maturity_tp is None):

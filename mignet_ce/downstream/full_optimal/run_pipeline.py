@@ -137,7 +137,11 @@ def _check_output_root(output):
 
 
 def _publish_reports(output, tasks, args):
-    if getattr(args, "experiment", None) is not None:
+    if getattr(args, "experiment", None) == "prototype":
+        from ..prototype.report import publish
+
+        publish(output, tasks, preparation_only=args.stage == "prepare")
+    elif getattr(args, "experiment", None) is not None:
         from .sensitivity.convergence import publish
 
         publish(output, tasks, args.experiment)
@@ -152,7 +156,7 @@ def _collect_published(output, args):
         raise ValueError(f"Unsupported result manifest in {output}")
     tasks = {}
     for row in manifest["tasks"]:
-        if row["kind"] == "train":
+        if row["kind"] == "train" or (getattr(args, "experiment", None) == "prototype" and row["kind"] == "pair"):
             task = Task(**{**row, "directory": Path(row["directory"]).resolve()})
             if not task.directory.is_relative_to(output):
                 raise ValueError(f"Task directory is outside the result root: {task.directory}")
@@ -167,6 +171,8 @@ def _collect_published(output, args):
         previous = read_json(state_path) if state_path.is_file() else {}
         states = {}
         for key, task in tasks.items():
+            if task.kind != "train":
+                continue
             if check_completed(task.directory, key) is not None:
                 states[key] = previous.get(key, {"status": "reused"})
                 if states[key]["status"] not in ("success", "reused"):
@@ -217,6 +223,8 @@ def _run(args):
                 from .render import render
 
                 render(output, args.visualization)
+        elif getattr(args, "experiment", None) == "prototype":
+            _publish_reports(output, tasks, args)
         return int(any(status["status"] in ("failed", "blocked", "pending") for status in states.values()))
 
 

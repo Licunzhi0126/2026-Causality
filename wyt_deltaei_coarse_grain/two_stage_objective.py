@@ -165,6 +165,7 @@ def within_macro_dynamics_loss(
     *,
     future: torch.Tensor | None = None,
     future_centers: torch.Tensor | None = None,
+    rows_per_block: int | None = None,
 ) -> torch.Tensor:
     """Make future macro dynamics homogeneous within each soft macro state."""
     if (future is None) != (future_centers is None):
@@ -173,12 +174,18 @@ def within_macro_dynamics_loss(
         future, future_centers, _ = future_dynamics_centers(
             micro_pij, assignment_t, assignment_tp, eps=eps
         )
-    pairwise_js = row_js_divergence(
-        future[:, None, :].expand(-1, assignment_t.shape[1], -1).reshape(-1, future.shape[1]),
-        future_centers[None, :, :].expand(future.shape[0], -1, -1).reshape(-1, future.shape[1]),
-        eps=eps,
-    ).reshape_as(assignment_t)
-    return (assignment_t * pairwise_js).sum() / assignment_t.sum().clamp_min(eps)
+    numerator = future.new_zeros(())
+    block = rows_per_block or max(1, future.shape[0])
+    for begin in range(0, future.shape[0], block):
+        probabilities = future[begin:begin + block]
+        assignments = assignment_t[begin:begin + block]
+        pairwise_js = row_js_divergence(
+            probabilities[:, None, :].expand(-1, assignment_t.shape[1], -1).reshape(-1, future.shape[1]),
+            future_centers[None, :, :].expand(len(probabilities), -1, -1).reshape(-1, future.shape[1]),
+            eps=eps,
+        ).reshape_as(assignments)
+        numerator = numerator + (assignments * pairwise_js).sum()
+    return numerator / assignment_t.sum().clamp_min(eps)
 
 
 def future_dynamics_centers(

@@ -564,6 +564,7 @@ def build_cci_pair_features(
     seed: int,
     cci_laplacian_components: int = 5,
     cci_laplacian_normalized: bool = True,
+    hks_solver: str = "legacy",
 ) -> tuple[np.ndarray, np.ndarray, dict[str, object]]:
     """Create matched-time CCI features via the selected, explicit method."""
     if cci_feature_method == "shared_nmf":
@@ -572,13 +573,14 @@ def build_cci_pair_features(
             max_iter=nmf_max_iter, seed=seed,
         )
     if cci_feature_method == "laplacian_hks":
+        source, target = {}, {}
         n_t = laplacian_hks_features(
             stage_t.cci, n_components=cci_laplacian_components,
-            normalized=cci_laplacian_normalized, seed=seed,
+            normalized=cci_laplacian_normalized, seed=seed, solver=hks_solver, diagnostics=source,
         )
         n_tp = laplacian_hks_features(
             stage_tp.cci, n_components=cci_laplacian_components,
-            normalized=cci_laplacian_normalized, seed=seed,
+            normalized=cci_laplacian_normalized, seed=seed, solver=hks_solver, diagnostics=target,
         )
         n_t, n_tp = pairwise_zscore(n_t, n_tp)
         return n_t, n_tp, {
@@ -587,6 +589,8 @@ def build_cci_pair_features(
             "components": int(cci_laplacian_components),
             "laplacian_normalized": bool(cci_laplacian_normalized),
             "shape_t": list(n_t.shape), "shape_tp": list(n_tp.shape),
+            **({"solver_policy": hks_solver, "solver_t": source, "solver_tp": target}
+               if hks_solver != "legacy" else {}),
         }
     raise ValueError(f"Unsupported CCI feature method: {cci_feature_method}")
 
@@ -605,6 +609,7 @@ def prepare_complete_pair(
     cci_laplacian_normalized: bool = True,
     alpha_cci: float = CANONICAL_ALPHA_CCI,
     grn_spot_features: tuple[np.ndarray, np.ndarray] | None = None,
+    hks_solver: str = "legacy",
 ) -> CompleteCombinedPair:
     from mignet_ce.representations.wyt_network80 import joint_fixed_pca
 
@@ -613,6 +618,7 @@ def prepare_complete_pair(
         nmf_components=nmf_components, nmf_max_iter=nmf_max_iter, seed=seed,
         cci_laplacian_components=cci_laplacian_components,
         cci_laplacian_normalized=cci_laplacian_normalized,
+        hks_solver=hks_solver,
     )
     if grn_spot_features is not None:
         g_t_raw, g_tp_raw = grn_spot_features

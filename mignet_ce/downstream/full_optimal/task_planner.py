@@ -133,6 +133,7 @@ def build_tasks(experiments, args, output):
     code = code_version()
     epochs = getattr(args, "epoch_candidates", None) or (args.epochs,)
     repeats = getattr(args, "repeats", 1)
+    prototype_policy = getattr(args, "prototype_policy", None)
 
     def add(kind, payload, dependencies=(), path=()):
         keys = tuple(dict.fromkeys(task.key for task in dependencies))
@@ -194,7 +195,11 @@ def build_tasks(experiments, args, output):
                                         for kind in ("cci", "grn"))]
             for repeat in range(1, repeats + 1):
                 trial = {"repeat": repeat} if repeats > 1 else {}
-                prepared = add("pair", {**pair, "feature_seed": args.feature_seed, **trial},
+                solver = {}
+                if prototype_policy is not None:
+                    solver = {"hks_solver": args.hks_solver, "verify_hks_repeat": args.compare_hks,
+                              "compare_hks": args.compare_hks and exp.dataset_id not in args.legacy_hks_exclude}
+                prepared = add("pair", {**pair, "feature_seed": args.feature_seed, **trial, **solver},
                                dependencies, (*pair_directory, "pair"))
                 for seed in exp.seeds:
                     for k in exp.prototype_k:
@@ -205,6 +210,8 @@ def build_tasks(experiments, args, output):
                                 "deterministic": args.deterministic,
                                 "local_graph_mode": args.local_graph_mode, "knn_k": args.knn_k,
                                 "local_dims": args.local_dims,
+                                **({"prototype_policy": prototype_policy, "hks_solver": args.hks_solver}
+                                   if prototype_policy is not None else {}),
                             }, [prepared], (*pair_directory, f"k{k}", f"seed{seed}"))
     return tasks
 

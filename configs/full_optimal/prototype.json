@@ -1,0 +1,21 @@
+{
+  "prototype_k": [40, 100, 200, 300, 500],
+  "epochs": 6000,
+  "stage1_ratio": 0.5,
+  "hks_solver": "shift_invert",
+  "legacy_hks_exclude": ["salamandrid"],
+  "prototype_policy": {
+    "gap_max": 0.3,
+    "hard_k_min": 2,
+    "stage1_min": 1800,
+    "stage1_patience": 600,
+    "stage1_min_delta": 0.02,
+    "stage2_min": 1500,
+    "stage2_patience": 500,
+    "stage2_min_delta": 0.005,
+    "check_every": 50,
+    "stability_window": 200,
+    "cq_tolerance": 0.005,
+    "delta_ei_tolerance": 0.03
+  }
+}

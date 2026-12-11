@@ -67,6 +67,7 @@ def prepare(request: CoarseFrontendRequest) -> PreparedCoarseInput:
         cci_feature_method=request.cci_feature_method,
         cci_laplacian_components=request.cci_laplacian_components,
         cci_laplacian_normalized=request.cci_laplacian_normalized,
+        hks_solver=request.hks_solver,
         alpha_cci=request.alpha_cci,
     )
     prepared = PreparedCoarseInput(

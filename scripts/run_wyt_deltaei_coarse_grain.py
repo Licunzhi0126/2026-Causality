@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -62,6 +63,7 @@ def build_argparser() -> argparse.ArgumentParser:
     parser.add_argument("--grn-feature-method", choices=["legacy", "legacy_nmf", "legacy_lap_hks"], default="legacy")
     parser.add_argument("--grn-residual-lambda", type=float, default=0.15)
     parser.add_argument("--cci-feature-method", choices=["shared_nmf", "laplacian_hks"], default="shared_nmf")
+    parser.add_argument("--hks-solver", choices=("legacy", "shift_invert"), default="legacy")
     parser.add_argument("--cci-laplacian-components", type=int, default=5)
     parser.add_argument("--alpha-cci", type=float, default=0.01)
 
@@ -96,6 +98,7 @@ def build_argparser() -> argparse.ArgumentParser:
     parser.add_argument("--lambda-retained-floor-abs", type=float, default=None)
     parser.add_argument("--retained-floor-abs", type=float, default=None)
     parser.add_argument("--stage1-ratio", type=float, default=None)
+    parser.add_argument("--prototype-policy", type=json.loads)
     parser.add_argument("--lambda-stage1-closure", type=float, default=None)
     parser.add_argument("--lambda-stage2-cq", type=float, default=None)
     parser.add_argument("--report-hard-occupancy", action="store_true")
@@ -170,6 +173,7 @@ def main(argv: list[str] | None = None) -> None:
         args.ei_loss_retain_ratio is not None, args.lambda_gap is not None,
         args.gap_temperature is not None, args.gap_count_temperature is not None,
         args.stage1_only, args.stage1_source is not None, args.prepared_cache is not None,
+        args.prototype_policy is not None, args.hks_solver != "legacy",
     )):
         raise SystemExit("Formal training controls require formal_two_stage.")
     lambda_dev = (
@@ -217,6 +221,7 @@ def main(argv: list[str] | None = None) -> None:
         grn_residual_lambda=args.grn_residual_lambda,
         cci_feature_method=args.cci_feature_method,
         cci_laplacian_components=args.cci_laplacian_components,
+        hks_solver=args.hks_solver,
         alpha_cci=args.alpha_cci,
         maturity_t=args.maturity_t,
         maturity_tp=args.maturity_tp,
@@ -245,6 +250,8 @@ def main(argv: list[str] | None = None) -> None:
                     f"requested={requested}, cached={recorded}"
                 )
         prepared.validate()
+        if args.hks_solver != prepared.provenance.get("N", {}).get("solver_policy", "legacy"):
+            raise ValueError("Prepared cache HKS solver differs from --hks-solver.")
     else:
         prepared = prepare_coarse_input(args.method, frontend_request)
     from wyt_deltaei_coarse_grain.training_config import build_training_config

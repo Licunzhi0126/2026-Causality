@@ -1062,13 +1062,38 @@ def _laplacian_matrix(adjacency: sp.spmatrix, normalized: bool) -> sp.csr_matrix
 
 def _solve_hks_eigendecomposition(
     laplacian: sp.spmatrix, eig_count: int, seed: int = 42,
+    *, solver: str = "legacy", diagnostics: dict | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     n_units = laplacian.shape[0]
     if n_units == 0:
         return np.zeros(0, dtype=float), np.zeros((0, 0), dtype=float)
     if eig_count >= n_units or n_units <= 512:
         values, vectors = np.linalg.eigh(laplacian.toarray())
+        if diagnostics is not None:
+            diagnostics.update(solver="dense", eigenpairs=len(values))
         return values, vectors
+    if solver == "shift_invert":
+        sigma = -0.001
+        probe_count = min(eig_count + 1, n_units - 1)
+        values, vectors = eigsh(
+            laplacian, k=probe_count, which="LM", sigma=sigma, tol=1e-8, maxiter=4000,
+            ncv=min(n_units, max(20, 4 * probe_count + 1)),
+            v0=np.random.default_rng(seed).standard_normal(n_units),
+        )
+        order = np.argsort(values)
+        values, vectors = values[order], vectors[:, order]
+        residual = float(np.linalg.norm(laplacian @ vectors - vectors * values, axis=0).max())
+        orthogonality = float(np.linalg.norm(vectors.T @ vectors - np.eye(probe_count), ord=np.inf))
+        if not np.isfinite(values).all() or not np.isfinite(vectors).all() or residual > 1e-5 or orthogonality > 1e-5:
+            raise RuntimeError(f"Unverified HKS eigenpairs for {n_units} states: residual={residual:g}, "
+                               f"orthogonality error={orthogonality:g}.")
+        gap = float(values[eig_count] - values[eig_count - 1]) if probe_count > eig_count else None
+        if diagnostics is not None:
+            diagnostics.update(solver=solver, sigma=sigma, eigenpairs=eig_count,
+                               eigenvalues=values[:eig_count].tolist(), max_residual=residual,
+                               orthogonality_error=orthogonality, cutoff_gap=gap,
+                               near_degenerate_cutoff=gap is not None and gap <= 1e-8)
+        return values[:eig_count], vectors[:, :eig_count]
     try:
         values, vectors = eigsh(
             laplacian,
@@ -1088,6 +1113,8 @@ def _solve_hks_eigendecomposition(
                 f"HKS eigensolver converged to {len(values)} of {eig_count} eigenpairs for {n_units} states."
             ) from exc
     order = np.argsort(np.asarray(values, dtype=float))
+    if diagnostics is not None:
+        diagnostics.update(solver="legacy", eigenpairs=len(values))
     return np.asarray(values, dtype=float)[order], np.asarray(vectors, dtype=float)[:, order]
 
 
@@ -1097,17 +1124,25 @@ def laplacian_hks_features(
     n_components: int,
     normalized: bool,
     seed: int = 42,
+    solver: str = "legacy",
+    diagnostics: dict | None = None,
 ) -> np.ndarray:
     n_units = adjacency.shape[0]
     if n_components <= 0:
         raise ValueError("n_components must be positive.")
+    if solver not in {"legacy", "shift_invert"}:
+        raise ValueError(f"Unknown HKS solver {solver!r}.")
     if n_units == 0:
         return np.zeros((0, n_components), dtype=float)
     if n_units == 1 or adjacency.nnz == 0:
+        if diagnostics is not None:
+            diagnostics.update(solver="empty_graph", eigenpairs=0)
         return np.zeros((n_units, n_components), dtype=float)
     laplacian = _laplacian_matrix(adjacency, normalized=normalized)
     eig_count = min(n_units, max(2, n_components + 1))
-    eigvals, eigvecs = _solve_hks_eigendecomposition(laplacian, eig_count=eig_count, seed=seed)
+    eigvals, eigvecs = _solve_hks_eigendecomposition(
+        laplacian, eig_count=eig_count, seed=seed, solver=solver, diagnostics=diagnostics,
+    )
     if eigvals.size == 0:
         return np.zeros((n_units, n_components), dtype=float)
     positive = eigvals[eigvals > 1e-12]

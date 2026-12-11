@@ -60,6 +60,12 @@ def inspect_run(run, metadata):
                 or runtime["environment"]["deterministic"] != metadata["deterministic"]
                 or provenance["feature_seed"] != runtime["feature_seed"]):
             raise ValueError(f"Reproducibility settings disagree with the trained configuration: {run}")
+    if "prototype_policy" in metadata and (
+        metadata["prototype_policy"] != summary.get("prototype_policy")
+        or metadata["hks_solver"] != provenance.get("N", {}).get("solver_policy", "legacy")
+        or summary.get("resolved_checkpoint_keff_min") is not None
+    ):
+        raise ValueError(f"Prototype checkpoint or HKS policy mismatch: {run}")
     micro, macro, source, target = (
         np.load(run / name, allow_pickle=False) for name in
         ("PIJ_micro_train.npy", "PIJ_macro_train.npy", "S_t.npy", "S_tp.npy")

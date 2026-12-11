@@ -36,6 +36,7 @@ from wyt_deltaei_coarse_grain.macro_builder import (
     pool_to_macro,
 )
 from wyt_deltaei_coarse_grain.model import MacroFeatureNet, PrototypeEncoder
+from wyt_deltaei_coarse_grain.prototype_policy import Improvement, PrototypePolicy
 from mignet_ce.coarse_frontends.method_specs import FORMAL_LOCAL_GRAPH_MODE
 from wyt_deltaei_coarse_grain.two_stage_objective import (
     effective_information,
@@ -208,19 +209,19 @@ class WYTTwoStageDeltaEIConfig:
         resolved_keff_min = self.resolved_keff_min()
         resolved_checkpoint_keff_min = self.resolved_checkpoint_keff_min()
         if self.keff_policy == "legacy_floor":
-            if resolved_keff_min <= 0.0 or resolved_checkpoint_keff_min <= 0.0:
+            if resolved_keff_min <= 0.0 or (resolved_checkpoint_keff_min is not None and resolved_checkpoint_keff_min <= 0.0):
                 raise ValueError("Keff floors must be positive.")
             if resolved_keff_min > self.k:
                 raise ValueError(
                     f"keff_min={resolved_keff_min:g} exceeds K={self.k}; "
                     "use a feasible explicit value or the K-relative default."
                 )
-            if resolved_checkpoint_keff_min > self.k:
+            if resolved_checkpoint_keff_min is not None and resolved_checkpoint_keff_min > self.k:
                 raise ValueError(
                     f"checkpoint_keff_min={resolved_checkpoint_keff_min:g} exceeds K={self.k}; "
                     "use a feasible explicit value or the K-relative default."
                 )
-            if resolved_checkpoint_keff_min > resolved_keff_min:
+            if resolved_checkpoint_keff_min is not None and resolved_checkpoint_keff_min > resolved_keff_min:
                 raise ValueError(
                     "checkpoint_keff_min cannot exceed keff_min; checkpoint eligibility "
                     "must not be stricter than the anti-collapse training floor."
@@ -292,6 +293,12 @@ class WYTFormalTwoStageConfig(WYTTwoStageLossAblationConfig):
     gap_count_temperature: float = 0.05
     stage1_only: bool = False
     stage1_source: Path | None = None
+    prototype_policy: dict | None = None
+
+    def resolved_checkpoint_keff_min(self) -> float | None:
+        if self.prototype_policy is not None:
+            return None
+        return super().resolved_checkpoint_keff_min()
 
     def validate(self, prepared: PreparedCoarseInput) -> None:
         super().validate(prepared)
@@ -313,6 +320,16 @@ class WYTFormalTwoStageConfig(WYTTwoStageLossAblationConfig):
             raise ValueError("Gap temperatures must be in (0, 1].")
         if self.stage1_only and self.stage1_source is not None:
             raise ValueError("stage1_only and stage1_source are mutually exclusive.")
+        if self.prototype_policy is not None:
+            if self.checkpoint_keff_min is not None:
+                raise ValueError("Prototype checkpointing uses Gap and Hard K thresholds.")
+            stage1, stage2 = stage_epoch_caps(self)
+            PrototypePolicy(**self.prototype_policy).validate(self.k, stage1, stage2)
+
+
+def stage_epoch_caps(config):
+    stage1 = min(config.epochs - 1, max(1, round(config.epochs * config.stage1_ratio)))
+    return stage1, config.epochs - stage1
 
 
 @dataclass(frozen=True)
@@ -528,6 +545,11 @@ def formal_stage1_signature(prepared: PreparedCoarseInput, config: WYTFormalTwoS
     )
     configuration = asdict(config)
     digest = hashlib.sha256(json.dumps({name: configuration[name] for name in names}, sort_keys=True).encode())
+    if config.prototype_policy is not None:
+        policy = asdict(PrototypePolicy(**config.prototype_policy))
+        stage1_policy = {key: value for key, value in policy.items()
+                         if key.startswith("stage1_") or key in {"gap_max", "hard_k_min", "check_every"}}
+        digest.update(json.dumps(stage1_policy, sort_keys=True).encode())
     digest.update(json.dumps(prepared.manifest(), sort_keys=True, default=str).encode())
     digest.update(json.dumps([prepared.unit_ids_t, prepared.unit_ids_tp]).encode())
     arrays = {
@@ -610,8 +632,21 @@ def audit_formal_run(prepared: PreparedCoarseInput, config: WYTFormalTwoStageCon
 
     with (source / "metrics.csv").open(encoding="utf-8", newline="") as stream:
         history = [{key: scalar(value) for key, value in row.items()} for row in csv.DictReader(stream)]
-    stage1_epochs = min(config.epochs - 1, max(1, round(config.epochs * config.stage1_ratio)))
-    if len(history) != config.epochs or any(
+    stage1_epochs, stage2_epochs = stage_epoch_caps(config)
+    progress = None
+    if config.prototype_policy is not None:
+        with (source / "training_progress.json").open(encoding="utf-8") as stream:
+            progress = json.load(stream)
+        policy = PrototypePolicy(**config.prototype_policy)
+        for stage, limit, minimum in (("stage1", stage1_epochs, policy.stage1_min),
+                                      ("stage2", stage2_epochs, policy.stage2_min)):
+            actual = progress[f"actual_{stage}_epochs"]
+            reason = progress[f"{stage}_stop_reason"]
+            if (type(actual) is not int or not minimum <= actual <= limit or
+                    reason != ("epoch_cap" if actual == limit else "plateau")):
+                raise ValueError(f"Invalid {stage} stopping record: {source}")
+        stage1_epochs, stage2_epochs = progress["actual_stage1_epochs"], progress["actual_stage2_epochs"]
+    if len(history) != stage1_epochs + stage2_epochs or any(
         row["epoch"] != epoch or row["stage"] != ("stage1" if epoch <= stage1_epochs else "stage2")
         for epoch, row in enumerate(history, 1)
     ):
@@ -639,7 +674,7 @@ def audit_formal_run(prepared: PreparedCoarseInput, config: WYTFormalTwoStageCon
     for name, key in (("ei_reference", "best_delta_ei"), ("retained_reference", "I_retained")):
         if float(joint[name]) != float(stage1[key]):
             raise ValueError(f"Finalization Stage 1 reference mismatch ({name}): {source}")
-    return {"stage1": stage1, "joint": joint, "history": history}
+    return {"stage1": stage1, "joint": joint, "history": history, "progress": progress}
 
 
 def finalize_two_stage_run(prepared: PreparedCoarseInput, config: WYTFormalTwoStageConfig,
@@ -793,7 +828,14 @@ def train_deltaei_two_stage(
     lambda_stage2_cq = ablation.lambda_stage2_cq if ablation else 0.0
     report_hard_occupancy = ablation is not None and ablation.report_hard_occupancy
     metrics: list[dict[str, object]] = []
-    stage1_epochs = min(config.epochs - 1, max(1, round(config.epochs * config.stage1_ratio)))
+    stage1_cap, stage2_cap = stage_epoch_caps(config)
+    stage1_epochs = stage1_cap
+    prototype = (PrototypePolicy(**formal.prototype_policy)
+                 if formal and formal.prototype_policy is not None else None)
+    if prototype:
+        stage1_growth = Improvement(prototype.stage1_min_delta)
+        stage2_growth = Improvement(prototype.stage2_min_delta)
+    stage1_stop_reason = stage2_stop_reason = "epoch_cap"
     best_delta = -float("inf")
     best_delta_epoch = 0
     ei_reference: float | None = None
@@ -820,8 +862,14 @@ def train_deltaei_two_stage(
         if not formal_stage1_source_matches(prepared, formal, checkpoint.get("stage1_signature")):
             raise ValueError("Stage 1 source input/configuration fingerprint does not match this run.")
         metrics = checkpoint["stage1_history"]
-        if len(metrics) != stage1_epochs or any(row["stage"] != "stage1" for row in metrics):
+        minimum = prototype.stage1_min if prototype else stage1_cap
+        if not minimum <= len(metrics) <= stage1_cap or any(
+            row["stage"] != "stage1" or row["epoch"] != epoch for epoch, row in enumerate(metrics, 1)
+        ):
             raise ValueError("Stage 1 source has an incomplete training history.")
+        stage1_epochs = len(metrics)
+        if stage1_epochs < stage1_cap:
+            stage1_stop_reason = "plateau"
         shutil.copyfile(source, out_dir / "best_ei.pt")
         best_delta = float(checkpoint["best_delta_ei"])
         best_delta_epoch = int(checkpoint["epoch"])
@@ -865,7 +913,9 @@ def train_deltaei_two_stage(
             f"{bool(maturity_t is not None and maturity_tp is not None)}; "
             f"lambda_dev={config.lambda_dev}",
         )
-        _log(log_handle, f"two-stage training: stage1_epochs={stage1_epochs}, stage2_epochs={config.epochs - stage1_epochs}")
+        _log(log_handle, f"two-stage training: stage1_epochs={stage1_epochs}, stage2_epochs={stage2_cap}")
+        if prototype:
+            _log(log_handle, f"Prototype early stopping and occupancy: {asdict(prototype)}")
         _log(
             log_handle,
             "resolved anti-collapse floors: "
@@ -897,6 +947,7 @@ def train_deltaei_two_stage(
 
         for epoch in range(first_epoch, final_epoch + 1):
             stage = "stage1" if epoch <= stage1_epochs else "stage2"
+            stage_epoch = epoch if stage == "stage1" else epoch - stage1_epochs
             if epoch == stage1_epochs + 1:
                 if not (out_dir / "best_ei.pt").exists():
                     details = ""
@@ -1023,13 +1074,20 @@ def train_deltaei_two_stage(
             closure = dynamical_closure_loss(
                 micro_pij, assignment_t, assignment_tp, macro_pij, future=future
             )
-            within = within_macro_dynamics_loss(
-                micro_pij, assignment_t, assignment_tp,
-                future=future, future_centers=centers,
-            )
-            inter, inter_stats = inter_macro_dynamics_loss(
-                centers, source_usage, config.inter_margin, config.active_usage_threshold
-            )
+            diagnostics_sampled = (not prototype or stage_epoch in (1, stage1_cap if stage == "stage1" else stage2_cap)
+                                   or stage_epoch % config.log_every == 0)
+            if diagnostics_sampled:
+                # Formal Prototype weights both diagnostics by zero and does not rank by them.
+                with torch.set_grad_enabled(not prototype):
+                    within = within_macro_dynamics_loss(
+                        micro_pij, assignment_t, assignment_tp, future=future, future_centers=centers,
+                        **({"rows_per_block": 32} if prototype else {}),
+                    )
+                    inter, inter_stats = inter_macro_dynamics_loss(
+                        centers, source_usage, config.inter_margin, config.active_usage_threshold
+                    )
+            else:
+                within = inter = closure.new_zeros(())
             information = information_closure_metrics(
                 micro_pij, assignment_t, assignment_tp, future=future
             )
@@ -1091,7 +1149,7 @@ def train_deltaei_two_stage(
                         1.0 - information["closure_quality"]
                     )
             gap = loss.new_zeros(())
-            if formal and formal.lambda_gap:
+            if formal and (formal.lambda_gap or prototype):
                 gap = occupancy_gap_loss(assignment_t, assignment_tp, formal.gap_temperature, formal.gap_count_temperature)
                 loss = loss + formal.lambda_gap * gap
             if not all(torch.isfinite(value) for value in (
@@ -1148,11 +1206,11 @@ def train_deltaei_two_stage(
                 "L_usage": float(usage.detach().cpu()),
                 "L_keff": float(keff.detach().cpu()),
                 "L_closure": float(closure.detach().cpu()),
-                "L_within_dynamics": float(within.detach().cpu()),
+                "L_within_dynamics": float(within.detach().cpu()) if diagnostics_sampled else None,
                 "closure_js": float(closure.detach().cpu()),
-                "within_dynamics_js": float(within.detach().cpu()),
-                "q_operational_gap_js": float((closure - within).detach().cpu()),
-                "L_inter": float(inter.detach().cpu()),
+                "within_dynamics_js": float(within.detach().cpu()) if diagnostics_sampled else None,
+                "q_operational_gap_js": float((closure - within).detach().cpu()) if diagnostics_sampled else None,
+                "L_inter": float(inter.detach().cpu()) if diagnostics_sampled else None,
                 "L_retain_norm": float(retain_norm.detach().cpu()),
                 "normalized_retained": float(normalized_retained.detach().cpu()),
                 "L_retain_floor": float(retain_floor.detach().cpu()),
@@ -1165,11 +1223,11 @@ def train_deltaei_two_stage(
                     float(retained_reference * config.retain_floor_ratio)
                     if retained_reference is not None else None
                 ),
-                "mean_pairwise_inter_js": float(inter_stats["mean"].detach().cpu()),
-                "min_pairwise_inter_js": float(inter_stats["min"].detach().cpu()),
-                "median_pairwise_inter_js": float(inter_stats["median"].detach().cpu()),
-                "active_inter_prototypes": int(inter_stats["active_count"].detach().cpu()),
-                "DSR": float((inter_stats["mean"] / within.clamp_min(1e-8)).detach().cpu()),
+                "mean_pairwise_inter_js": float(inter_stats["mean"].detach().cpu()) if diagnostics_sampled else None,
+                "min_pairwise_inter_js": float(inter_stats["min"].detach().cpu()) if diagnostics_sampled else None,
+                "median_pairwise_inter_js": float(inter_stats["median"].detach().cpu()) if diagnostics_sampled else None,
+                "active_inter_prototypes": int(inter_stats["active_count"].detach().cpu()) if diagnostics_sampled else None,
+                "DSR": float((inter_stats["mean"] / within.clamp_min(1e-8)).detach().cpu()) if diagnostics_sampled else None,
                 "weighted_within": float((dynamic_pair_weight * config.lambda_within * within).detach().cpu()),
                 "weighted_inter": float((dynamic_pair_weight * config.lambda_inter * inter).detach().cpu()),
                 "weighted_retain_norm": float((dynamic_pair_weight * config.lambda_retain_norm * retain_norm).detach().cpu()),
@@ -1248,6 +1306,13 @@ def train_deltaei_two_stage(
                     signal_threshold_bits=signal_threshold_bits,
                     checkpoint_keff_min=resolved_checkpoint_keff_min,
                 )
+            if prototype:
+                occupancy_passed = prototype.occupancy_passes(row)
+                row["prototype_occupancy_eligible"] = occupancy_passed
+                row["diagnostics_sampled"] = diagnostics_sampled
+                stage1_eligible = stage1_eligible and occupancy_passed
+                stage2_strict_eligible = stage2_strict_eligible and occupancy_passed
+                stage2_relaxed_eligible = stage2_relaxed_eligible and occupancy_passed
             row["stage1_eligible"] = bool(stage1_eligible) if stage == "stage1" else False
             row["stage2_strict_eligible"] = bool(stage2_strict_eligible)
             row["stage2_relaxed_eligible"] = bool(stage2_relaxed_eligible)
@@ -1301,9 +1366,8 @@ def train_deltaei_two_stage(
                          "selection": "stage2_highest_delta_ei_diagnostic"},
                         out_dir / "best_stage2_deltaei_diagnostic.pt",
                     )
-                score = strict_joint_score(row)
-                if formal:
-                    score = (float(row["normalized_retained"]), float(row["closure_quality"]), float(row["delta_EI"]))
+                score = ((float(row["normalized_retained"]), float(row["closure_quality"]), float(row["delta_EI"]))
+                         if formal else strict_joint_score(row))
                 if stage2_strict_eligible and (best_joint_score is None or score > best_joint_score):
                     best_joint_score = score
                     best_epoch = epoch
@@ -1323,9 +1387,8 @@ def train_deltaei_two_stage(
                          "ei_reference": ei_reference, "retained_reference": retained_reference},
                         out_dir / "best_joint.pt",
                     )
-                relaxed_score = relaxed_joint_score(row)
-                if formal:
-                    relaxed_score = (float(row["I_retained"]), float(row["closure_quality"]), float(row["delta_EI"]))
+                relaxed_score = ((float(row["I_retained"]), float(row["closure_quality"]), float(row["delta_EI"]))
+                                 if formal else relaxed_joint_score(row))
                 if stage2_relaxed_eligible and (
                     best_relaxed_score is None or relaxed_score > best_relaxed_score
                 ):
@@ -1378,6 +1441,37 @@ def train_deltaei_two_stage(
             loss.backward()
             torch.nn.utils.clip_grad_norm_(parameters, 5.0)
             optimizer.step()
+            if prototype and stage == "stage1":
+                if stage1_eligible:
+                    stage1_growth.observe(stage_epoch, row["delta_EI"])
+                if stage_epoch < stage1_cap and stage1_growth.plateau(
+                    stage_epoch, prototype.stage1_min, prototype.stage1_patience, prototype.check_every,
+                ):
+                    stage1_epochs = stage_epoch
+                    stage1_stop_reason = "plateau"
+                    _log(log_handle, f"Stage 1 early stopping at epoch {epoch}; best eligible epoch={best_delta_epoch}.")
+                    if formal.stage1_only:
+                        break
+            if prototype and stage == "stage2":
+                if stage2_strict_eligible:
+                    stage2_growth.observe(stage_epoch, row["I_retained"])
+                if stage_epoch >= stage2_cap:
+                    break
+                if stage2_growth.plateau(stage_epoch, prototype.stage2_min, prototype.stage2_patience,
+                                         prototype.check_every) and prototype.stage2_stable(metrics, stage_epoch):
+                    stage2_stop_reason = "plateau"
+                    _log(log_handle, f"Stage 2 early stopping after {stage_epoch} epochs; best eligible epoch={best_epoch}.")
+                    break
+
+        progress = None
+        if prototype:
+            progress = recovered["progress"] if recovered is not None else {
+                "stage1_epoch_cap": stage1_cap, "stage2_epoch_cap": stage2_cap,
+                "actual_stage1_epochs": stage1_epochs, "actual_stage2_epochs": len(metrics) - stage1_epochs,
+                "stage1_stop_reason": stage1_stop_reason,
+                "stage2_stop_reason": None if formal.stage1_only else stage2_stop_reason,
+            }
+            write_json(out_dir / "training_progress.json", progress)
 
         if formal and formal.stage1_only:
             write_csv(out_dir / "metrics.csv", metrics)
@@ -1389,6 +1483,7 @@ def train_deltaei_two_stage(
                 "loss_protocol": loss_protocol,
                 "stage1_best_epoch": best_delta_epoch, "stage1_best_delta_EI": best_delta,
                 "history_rows": len(metrics), "status": "complete",
+                **(progress or {}),
             })
             return WYTTwoStageDeltaEIResult(out_dir, best_delta_epoch, best_delta,
                                            best_delta + prepared.micro_ei, best_delta, metrics)
@@ -1458,6 +1553,7 @@ def train_deltaei_two_stage(
             final_within = within_macro_dynamics_loss(
                 micro_pij, assignment_t, assignment_tp,
                 future=final_future, future_centers=final_centers,
+                **({"rows_per_block": 32} if prototype else {}),
             )
             final_inter, final_inter_stats = inter_macro_dynamics_loss(
                 final_centers, final_source_usage, config.inter_margin, config.active_usage_threshold
@@ -1608,6 +1704,9 @@ def train_deltaei_two_stage(
                            ei_loss_retain_ratio=ei_loss_ratio, ei_checkpoint_retain_ratio=config.ei_retain_ratio,
                            stage1_source=str(formal.stage1_source) if formal.stage1_source else None,
                            stage1_checkpoint_sha256=hashlib.sha256((out_dir / "best_ei.pt").read_bytes()).hexdigest())
+            if prototype:
+                summary.update(**progress, prototype_policy=asdict(prototype),
+                               checkpoint_L_gap=metrics[best_epoch - 1]["L_gap"])
             if recovered is not None:
                 summary.update(finalization_only=True, optimizer_steps_this_run=0,
                                training_source_dir=str(finalize_source.resolve()),

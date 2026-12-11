@@ -27,6 +27,17 @@ def _read_history(run, metadata, verified):
     frame = pd.read_csv(run / "metrics.csv")
     budget = metadata["epochs"]
     boundary = min(budget - 1, max(1, round(budget * config["stage1_ratio"])))
+    if config.get("prototype_policy") is not None:
+        progress_file = run / "training_progress.json"
+        if not verified and not progress_file.is_file():
+            return None
+        progress = read_json(progress_file)
+        stage1, stage2 = progress["actual_stage1_epochs"], progress["actual_stage2_epochs"]
+        if not 1 <= stage1 <= boundary or not 1 <= stage2 <= budget - boundary:
+            if not verified:
+                return None
+            raise ValueError(f"Prototype actual epochs fall outside their stage caps in {run}")
+        boundary, budget = stage1, stage1 + stage2
     if len(frame) != budget or frame["epoch"].tolist() != list(range(1, budget + 1)) or (
         frame["stage"].tolist() != ["stage1"] * boundary + ["stage2"] * (budget - boundary)
     ):
