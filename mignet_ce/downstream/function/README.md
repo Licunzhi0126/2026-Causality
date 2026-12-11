@@ -43,3 +43,23 @@ python mignet_ce/downstream/function/score_gesso.py \
 批量模式保留输入目录中的分组路径。比如第一条命令会写出 `output/function/gesso/mouse_all_spot_scores/heart/spot_heart_11.5/spot_heart_11.5_GESSO_scores.csv`。单样本模式将 `--input` 改为 H5AD 文件，并将 `--output-root` 指向样本目录的上一级。
 
 GESSO 使用 CPU、`k=6`、`beta=0.33` 和 `normalize-log1p`。可通过 `--n-jobs` 设置 CPU worker 数，默认为 1。脚本遇到已有的同名输出会报告该样本失败，批量计算中的其他样本会继续运行。使用新的输出路径可重新评分。
+
+## 全局 ΔEI 簇贡献与功能相关性
+
+从仓库根目录运行分析入口。使用一对完整切片对应的全局 Spot Full Optimal `run/` 目录，其中应有 `PIJ_micro_train.npy`、`PIJ_macro_train.npy`、`S_t.npy`、`S_tp.npy`、`assignments_t.csv`、`assignments_tp.csv` 和 `summary.json`。两份 GESSO 表按实际的源、目标时间点传入，通过 `spot_id` 对齐。分析可在已有 `causality` 环境运行，需要 NumPy、Pandas 和 SciPy 1.11 或更新版本。
+
+```bash
+conda activate causality
+python -B -u -m mignet_ce.downstream.function.associate_gesso \
+  --run-dir '/path/to/full-optimal/spot/11.5_to_12.5/k40/seed42/task-id/run' \
+  --scores-t '/home/jovyan/shared/zhangdisong/causality/function_EI/gesso_scores/mouse_all_spot_scores/heart/spot_heart_11.5/spot_heart_11.5_GESSO_scores.csv' \
+  --scores-tp '/home/jovyan/shared/zhangdisong/causality/function_EI/gesso_scores/mouse_all_spot_scores/heart/spot_heart_12.5/spot_heart_12.5_GESSO_scores.csv' \
+  --output-dir '/home/jovyan/shared/zhangdisong/causality/function_EI/gesso_association/mouse_heart/11.5_to_12.5'
+```
+
+BCD 分析用 Day 7（`072`）的评分表作 `--scores-t`，Day 21（`071`）作 `--scores-tp`。例如 B1 对应 `GSM8281387_V10A20-072-B1` 和 `GSM8281399_V10A20-071-B1`。`--run-dir` 指向同一组两张完整切片的全局训练结果。
+
+- `source_cluster_contributions.csv` 和 `target_cluster_contributions.csv` 每个宏观状态一行，保留微观、宏观和 ΔEI 的带符号贡献（bit），以及 `n_spots` 和以 `score_` 为前缀的簇平均功能分数。
+- `association_tests.csv` 每个端点及每个可用功能一行，给出普通 Spearman `rho`、有效簇数 `n_clusters`、双侧 `p_value` 和端点内 BH `q_value`。空簇保留贡献，功能分数留空，相关性只用有实际 spot 的簇。有效簇少于三个或任一变量为常数时，相关性和显著性留空。
+
+脚本使用训练矩阵的全局效应边缘概率，把微观 EI 按 `hard_cluster` 归到宏观原型对，再计算宏观减微观的带符号差值。源端按行、目标端按列加总。程序检查两个加总各自与同一对 PIJ 重算的全局 ΔEI 一致，并将重算值与 `summary.json` 中的训练指标对照。
