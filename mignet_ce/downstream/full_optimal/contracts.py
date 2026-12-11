@@ -35,6 +35,32 @@ def identity(value):
     return hashlib.sha256(data.encode()).hexdigest()
 
 
+def prepared_fingerprints(prepared):
+    import numpy as np
+
+    def array_hash(value):
+        if value is None:
+            return None
+        array = np.ascontiguousarray(value)
+        digest = hashlib.sha256(repr((array.shape, array.dtype.str)).encode())
+        digest.update(memoryview(array).cast("B"))
+        return digest.hexdigest()
+
+    names = (
+        "encoder_features_t", "encoder_features_tp", "micro_features_t", "micro_features_tp",
+        "micro_pij", "maturity_t", "maturity_tp", "maturity_confidence_t", "maturity_confidence_tp",
+        "coords_t", "coords_tp",
+    )
+    fingerprints = {name: array_hash(getattr(prepared, name)) for name in names}
+    for side in ("t", "tp"):
+        fingerprints[f"unit_ids_{side}"] = identity(list(getattr(prepared, f"unit_ids_{side}")))
+        network = getattr(prepared, f"network_{side}").tocsr()
+        fingerprints[f"network_{side}"] = identity([
+            network.shape, *(array_hash(part) for part in (network.data, network.indices, network.indptr)),
+        ])
+    return fingerprints
+
+
 @lru_cache(maxsize=2048)
 def _hash_file(path, size, modified, created):
     digest = hashlib.sha256()

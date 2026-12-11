@@ -114,7 +114,9 @@ def _dry_run(tasks):
                 if size is not None and data["k"] > size:
                     errors.append(f"Prototype K={data['k']} exceeds {size} units in {data[name]}.")
             print(f"{data['dataset_id']}/{data['input_scale']}: {data['source_time']} -> "
-                  f"{data['target_time']}, K={data['k']}, seed={data['seed']}")
+                  f"{data['target_time']}, K={data['k']}, seed={data['seed']}, "
+                  f"feature_seed={data['feature_seed']}, epochs={data['epochs']}, "
+                  f"stage1_ratio={data['stage1_ratio']:g}, repeat={data.get('repeat', 1)}")
         if task.kind in ("cci", "grn"):
             source = " / ".join(path["path"] for path in data["bundle"]) if data["bundle"] else "generate"
             print(f"  {data['dataset_id']}/{data['input_scale']}/{data['time']} {task.kind}: {source}")
@@ -132,6 +134,13 @@ def _check_output_root(output):
         return
     if any(output.iterdir()):
         raise ValueError(f"Use an empty directory or an existing Full Optimal output root: {output}")
+
+
+def _publish_reports(output, tasks, args):
+    if getattr(args, "experiment", None) is not None:
+        from .sensitivity.convergence import publish
+
+        publish(output, tasks, args.experiment)
 
 
 def _collect_published(output, args):
@@ -166,6 +175,7 @@ def _collect_published(output, args):
                 state = previous.get(key, {})
                 states[key] = state if state.get("status") in ("blocked", "failed") else {"status": "pending"}
         result = collect(output, tasks, states)
+        _publish_reports(output, tasks, args)
         if args.visualization != "none":
             from .render import render
 
@@ -202,6 +212,7 @@ def _run(args):
         write_json(output / "execution.json", states)
         if args.stage != "prepare":
             collect(output, tasks, states)
+            _publish_reports(output, tasks, args)
             if args.visualization != "none":
                 from .render import render
 
@@ -215,6 +226,10 @@ def main(argv=None):
         return _worker(argv[1])
     parser = build_parser()
     args = parser.parse_args(argv)
+    return run(args)
+
+
+def run(args):
     previous = signal.getsignal(signal.SIGTERM)
 
     def interrupt(signum, frame):

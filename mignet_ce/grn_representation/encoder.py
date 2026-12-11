@@ -13,6 +13,7 @@ import numpy as np
 import scipy.sparse as sp
 import torch
 from dataclasses import dataclass
+from mignet_ce.utils.sparse_torch import adjacency_matmul
 from .config import GRNFeatureConfig
 from .basis import fit_nmf_basis,fit_lap_hks_basis
 
@@ -94,8 +95,8 @@ class GRNPairEnhancer:
 
     def residual_torch(self,expression:torch.Tensor,adjacency:torch.Tensor,label:str)->torch.Tensor:
         x=torch.clamp(torch.nan_to_num(expression,nan=0.,posinf=0.,neginf=0.),min=0.)
-        r=x*torch.sparse.mm(adjacency,x.T).T
-        t=x*torch.sparse.mm(adjacency.transpose(0,1),x.T).T
+        r=x*adjacency_matmul(adjacency,x.T).T
+        t=x*adjacency_matmul(adjacency.transpose(0,1),x.T).T
         b=self._factors(label)
         bcast=lambda a:torch.as_tensor(a,dtype=x.dtype,device=x.device)
         if isinstance(b,tuple):embedded=torch.cat([r@bcast(b[0]),t@bcast(b[1])],dim=1)
@@ -104,7 +105,7 @@ class GRNPairEnhancer:
 
     def feature_torch(self,expression,adjacency,projection_reg,projection_tar,label:str):
         x=torch.clamp(torch.nan_to_num(expression,nan=0.,posinf=0.,neginf=0.),min=0.)
-        r=x*torch.sparse.mm(adjacency,x.T).T
-        t=x*torch.sparse.mm(adjacency.transpose(0,1),x.T).T
+        r=x*adjacency_matmul(adjacency,x.T).T
+        t=x*adjacency_matmul(adjacency.transpose(0,1),x.T).T
         base=r@projection_reg+t@projection_tar
         return base+self.config.residual_lambda*self.scale*self.residual_torch(x,adjacency,label)

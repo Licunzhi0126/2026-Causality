@@ -24,6 +24,7 @@ import torch
 from mignet_ce.information_thresholds import closure_signal_threshold_bits
 from mignet_ce.coarse_frontends.method_specs import FORMAL_TWO_STAGE_PROTOCOL, validate_formal_protocol
 from mignet_ce.representations.coarse_input import MacroPijInputs, PreparedCoarseInput
+from mignet_ce.utils.sparse_torch import DeterministicSparseMatrix
 from wyt_deltaei_coarse_grain.assignment import usage_stats
 from wyt_deltaei_coarse_grain.development import (
     developmental_loss,
@@ -466,13 +467,15 @@ def build_knn_adjacency(
     return (sp.diags(1.0 / np.maximum(row_sum, 1e-12)) @ adjacency).tocsr()
 
 
-def _torch_sparse(matrix: sp.spmatrix, device: torch.device) -> torch.Tensor:
+def _torch_sparse(matrix: sp.spmatrix, device: torch.device) -> torch.Tensor | DeterministicSparseMatrix:
     """Use dense tensors for nearly dense CCI and sparse tensors for kNN graphs."""
     csr = matrix.tocsr().astype(np.float32)
     total = int(csr.shape[0]) * int(csr.shape[1])
     density = float(csr.nnz / total) if total else 0.0
     if density >= 0.20:
         return torch.tensor(csr.toarray(), dtype=torch.float32, device=device)
+    if device.type == "cuda" and torch.are_deterministic_algorithms_enabled():
+        return DeterministicSparseMatrix(csr, device)
     coo = csr.tocoo()
     indices = torch.tensor(
         np.vstack([coo.row, coo.col]),
@@ -1209,6 +1212,7 @@ def train_deltaei_two_stage(
                            weighted_dev=float((config.lambda_dev * dev).detach().cpu()))
                 row["EI_loss_floor"] = float(ei_reference * ei_loss_ratio) if ei_reference is not None else None
                 row["EI_checkpoint_floor"] = row["EI_floor"]
+                row["weighted_ei"] = -config.lambda_ei * row["delta_EI"] if stage == "stage1" else 0.0
                 for key in ("weighted_within", "weighted_inter", "weighted_retain_norm", "weighted_retain_floor"):
                     if stage == "stage1":
                         row[key] = 0.0
@@ -1347,6 +1351,7 @@ def train_deltaei_two_stage(
             if epoch == 1 or epoch % config.log_every == 0 or epoch == config.epochs:
                 loss_description = (
                     f"weighted_align={row['weighted_align']:.6f} | "
+                    f"weighted_EI={row['weighted_ei']:.6f} | "
                     f"weighted_closure={row['weighted_closure']:.6f} | "
                     f"weighted_dev={row['weighted_dev']:.6f} | weighted_keff={row['weighted_keff']:.6f} | "
                     f"weighted_gap={row['weighted_gap']:.6f} | "

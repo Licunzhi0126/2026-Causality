@@ -17,7 +17,8 @@ REQUIRED_TRAIN_ARTIFACTS = (
 )
 METRICS_COLUMNS = (
     "dataset_id", "organ", "species", "input_scale", "source_time", "target_time", "k", "seed",
-    "epochs", "task_id", "status", "EI_micro_fixed", "EI_macro_best_checkpoint", "trained_delta_EI",
+    "epochs", "stage1_ratio", "feature_seed", "deterministic", "repeat", "task_id", "status",
+    "EI_micro_fixed", "EI_macro_best_checkpoint", "trained_delta_EI",
     "CQ_raw", "CQ_induced", "closure_JS_direct_bits", "I_available_bits", "I_retained_bits",
     "hardK_t", "hardK_tp", "Keff_t", "Keff_tp", "KeffHard_t", "KeffHard_tp",
     "selected_checkpoint", "selected_epoch", "strict_checkpoint_found", "best_joint_fallback_used",
@@ -49,9 +50,16 @@ def inspect_run(run, metadata):
             or provenance.get("grn_feature_method") != "legacy_nmf"
             or not np.isclose(float(provenance.get("alpha_cci", -1)), .20)):
         raise ValueError(f"Formal feature protocol mismatch: {run}")
-    for key in ("k", "epochs", "seed", "local_graph_mode", "knn_k", "local_dims"):
+    for key in ("k", "epochs", "seed", "local_graph_mode", "knn_k", "local_dims", "stage1_ratio"):
         if key in metadata and metadata[key] != config.get(key):
             raise ValueError(f"Configuration differs for {key}: {run}")
+    if "feature_seed" in metadata:
+        runtime = read_json(run / "reproducibility.json")
+        if (runtime["feature_seed"] != metadata["feature_seed"]
+                or runtime["train_seed"] != config["seed"]
+                or runtime["environment"]["deterministic"] != metadata["deterministic"]
+                or provenance["feature_seed"] != runtime["feature_seed"]):
+            raise ValueError(f"Reproducibility settings disagree with the trained configuration: {run}")
     micro, macro, source, target = (
         np.load(run / name, allow_pickle=False) for name in
         ("PIJ_micro_train.npy", "PIJ_macro_train.npy", "S_t.npy", "S_tp.npy")

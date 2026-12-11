@@ -104,6 +104,13 @@ def positive_float(value):
     return value
 
 
+def stage_ratio(value):
+    value = positive_float(value)
+    if value >= 1:
+        raise ValueError("Stage 1 ratio must be between 0 and 1.")
+    return value
+
+
 def parse_sample(time, entry, base):
     if isinstance(entry, str):
         entry = {"h5ad": entry}
@@ -209,12 +216,15 @@ def build_parser():
     parser.add_argument("--stage", choices=("full", "prepare", "train", "collect"), default="full")
     parser.add_argument("--prototype-k", "--k", nargs="+", type=positive_int)
     parser.add_argument("--seed", "--seeds", dest="seeds", nargs="+", type=nonnegative_int)
+    parser.add_argument("--feature-seed", type=nonnegative_int, default=42)
+    parser.add_argument("--deterministic", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--input-scale")
     parser.add_argument("--devices", nargs="+")
     parser.add_argument("--cpu-workers", type=positive_int, default=64)
     parser.add_argument("--gpu-memory-threshold", type=positive_float, default=18.0)
     parser.add_argument("--gpu-wait-timeout", type=positive_float, default=600.0)
     parser.add_argument("--epochs", type=positive_int, default=1500)
+    parser.add_argument("--stage1-ratio", type=stage_ratio, default=0.45)
     parser.add_argument("--knn-k", type=positive_int, default=30)
     parser.add_argument("--local-dims", type=positive_int, default=2)
     parser.add_argument("--local-graph-mode", choices=("all_features", "coords", "legacy_features"),
@@ -240,7 +250,7 @@ def load_experiments(args):
             raw = json.load(stream, object_pairs_hook=unique_object)
         if not isinstance(raw, dict) or set(raw) - {"defaults", "experiments"}:
             raise ValueError("Batch JSON requires experiments and supports optional defaults.")
-        base = file.parent
+        base = getattr(args, "data_base", None) or file.parent
         experiments = raw.get("experiments")
         defaults = raw.get("defaults", {})
         if not isinstance(defaults, dict) or defaults.keys() - EXPERIMENT_OPTIONS:
@@ -261,4 +271,10 @@ def load_experiments(args):
             "pairs": [[time, next_time]],
         }]
         base, defaults = Path.cwd(), {}
+    selected = set(getattr(args, "dataset", None) or ())
+    if selected:
+        experiments = [item for item in experiments if item.get("dataset_id") in selected]
+        missing = selected - {item["dataset_id"] for item in experiments}
+        if missing:
+            raise ValueError(f"Unknown dataset IDs: {', '.join(sorted(missing))}")
     return [parse_experiment(item, defaults, base, args) for item in experiments]

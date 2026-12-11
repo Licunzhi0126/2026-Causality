@@ -40,6 +40,7 @@ from mignet_ce.pij.compare._shared.ng_kl_ot import (
     native_v7_pij_torch,
 )
 from mignet_ce.representations.coarse_input import MacroPijInputs
+from mignet_ce.utils.sparse_torch import DeterministicSparseMatrix, adjacency_matmul
 
 EPS = 1e-12
 
@@ -97,27 +98,31 @@ def build_macro_pij_builder(
     target_residual_block: str | None = None,
 ):
     """Build the differentiable macro PIJ callback used by the trainer."""
-    cache: dict[tuple[str, str], torch.Tensor] = {}
+    cache: dict[tuple[str, str], torch.Tensor | DeterministicSparseMatrix] = {}
 
     def torch_assets(stage: CompleteCombinedStage, label: str, device: torch.device):
-        device_key = str(device)
+        ordered_sparse = device.type == "cuda" and torch.are_deterministic_algorithms_enabled()
+        device_key = f"{device}:ordered={ordered_sparse}"
         adjacency_key = (f"{label}_adjacency", device_key)
         if adjacency_key not in cache:
-            coo = stage.grn_adjacency.tocoo()
-            indices = torch.tensor(
-                np.vstack([coo.row, coo.col]),
-                dtype=torch.long,
-                device=device,
-            )
-            values = torch.tensor(coo.data, dtype=torch.float32, device=device)
-            cache[adjacency_key] = torch.sparse_coo_tensor(
-                indices,
-                values,
-                size=coo.shape,
-                dtype=torch.float32,
-                device=device,
-                check_invariants=True,
-            ).coalesce()
+            if ordered_sparse:
+                cache[adjacency_key] = DeterministicSparseMatrix(stage.grn_adjacency, device)
+            else:
+                coo = stage.grn_adjacency.tocoo()
+                indices = torch.tensor(
+                    np.vstack([coo.row, coo.col]),
+                    dtype=torch.long,
+                    device=device,
+                )
+                values = torch.tensor(coo.data, dtype=torch.float32, device=device)
+                cache[adjacency_key] = torch.sparse_coo_tensor(
+                    indices,
+                    values,
+                    size=coo.shape,
+                    dtype=torch.float32,
+                    device=device,
+                    check_invariants=True,
+                ).coalesce()
             cache[(f"{label}_projection_reg", device_key)] = torch.tensor(
                 stage.projection_reg,
                 dtype=torch.float32,
@@ -148,10 +153,10 @@ def build_macro_pij_builder(
             label,
             values.device,
         )
-        regulator_program = torch.sparse.mm(adjacency, values.T).T
-        target_program = torch.sparse.mm(adjacency.transpose(0, 1), values.T).T
         if grn_enhancer is not None:
             return grn_enhancer.feature_torch(values, adjacency, projection_reg, projection_tar, label)
+        regulator_program = adjacency_matmul(adjacency, values.T).T
+        target_program = adjacency_matmul(adjacency.transpose(0, 1), values.T).T
         return (
             (values * regulator_program) @ projection_reg
             + (values * target_program) @ projection_tar
@@ -569,11 +574,11 @@ def build_cci_pair_features(
     if cci_feature_method == "laplacian_hks":
         n_t = laplacian_hks_features(
             stage_t.cci, n_components=cci_laplacian_components,
-            normalized=cci_laplacian_normalized,
+            normalized=cci_laplacian_normalized, seed=seed,
         )
         n_tp = laplacian_hks_features(
             stage_tp.cci, n_components=cci_laplacian_components,
-            normalized=cci_laplacian_normalized,
+            normalized=cci_laplacian_normalized, seed=seed,
         )
         n_t, n_tp = pairwise_zscore(n_t, n_tp)
         return n_t, n_tp, {

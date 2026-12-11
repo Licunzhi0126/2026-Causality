@@ -131,6 +131,8 @@ def _domain_sample(experiment, sample):
 def build_tasks(experiments, args, output):
     tasks: dict[str, Task] = {}
     code = code_version()
+    epochs = getattr(args, "epoch_candidates", None) or (args.epochs,)
+    repeats = getattr(args, "repeats", 1)
 
     def add(kind, payload, dependencies=(), path=()):
         keys = tuple(dict.fromkeys(task.key for task in dependencies))
@@ -155,6 +157,7 @@ def build_tasks(experiments, args, output):
         mixed_external = any(sample.maturity is not None for sample in ordered) and not use_external
         maturity_samples = used if use_external else [_domain_sample(exp, sample) for sample in ordered]
         maturity = add("maturity", {
+            "feature_seed": args.feature_seed,
             **scope, "samples": [_stamp_sample(sample, ("h5ad", "maturity", "spot_h5ad", "spot_domain_map"))
                                  for sample in maturity_samples],
             "external": use_external, "mixed_external": mixed_external,
@@ -189,14 +192,20 @@ def build_tasks(experiments, args, output):
             pair_directory = (*place, f"{source}_to_{target}")
             dependencies = [maturity, *(networks[time, kind] for time in (source, target)
                                         for kind in ("cci", "grn"))]
-            for seed in exp.seeds:
-                prepared = add("pair", {**pair, "seed": seed}, dependencies, (*pair_directory, "pair"))
-                for k in exp.prototype_k:
-                    add("train", {
-                        **pair, "seed": seed, "k": k, "epochs": args.epochs,
-                        "local_graph_mode": args.local_graph_mode, "knn_k": args.knn_k,
-                        "local_dims": args.local_dims,
-                    }, [prepared], (*pair_directory, f"k{k}", f"seed{seed}"))
+            for repeat in range(1, repeats + 1):
+                trial = {"repeat": repeat} if repeats > 1 else {}
+                prepared = add("pair", {**pair, "feature_seed": args.feature_seed, **trial},
+                               dependencies, (*pair_directory, "pair"))
+                for seed in exp.seeds:
+                    for k in exp.prototype_k:
+                        for budget in dict.fromkeys(epochs):
+                            add("train", {
+                                **pair, **trial, "seed": seed, "feature_seed": args.feature_seed,
+                                "k": k, "epochs": budget, "stage1_ratio": args.stage1_ratio,
+                                "deterministic": args.deterministic,
+                                "local_graph_mode": args.local_graph_mode, "knn_k": args.knn_k,
+                                "local_dims": args.local_dims,
+                            }, [prepared], (*pair_directory, f"k{k}", f"seed{seed}"))
     return tasks
 
 

@@ -1060,7 +1060,9 @@ def _laplacian_matrix(adjacency: sp.spmatrix, normalized: bool) -> sp.csr_matrix
     return (sp.diags(degree) - adj).tocsr()
 
 
-def _solve_hks_eigendecomposition(laplacian: sp.spmatrix, eig_count: int) -> tuple[np.ndarray, np.ndarray]:
+def _solve_hks_eigendecomposition(
+    laplacian: sp.spmatrix, eig_count: int, seed: int = 42,
+) -> tuple[np.ndarray, np.ndarray]:
     n_units = laplacian.shape[0]
     if n_units == 0:
         return np.zeros(0, dtype=float), np.zeros((0, 0), dtype=float)
@@ -1074,12 +1076,17 @@ def _solve_hks_eigendecomposition(laplacian: sp.spmatrix, eig_count: int) -> tup
             which="SM",
             tol=1e-6,
             maxiter=max(5000, 20 * n_units),
+            v0=np.random.default_rng(seed).standard_normal(n_units),
         )
     except ArpackNoConvergence as exc:
         values = getattr(exc, "eigenvalues", None)
         vectors = getattr(exc, "eigenvectors", None)
         if values is None or vectors is None:
             raise
+        if len(values) != eig_count:
+            raise RuntimeError(
+                f"HKS eigensolver converged to {len(values)} of {eig_count} eigenpairs for {n_units} states."
+            ) from exc
     order = np.argsort(np.asarray(values, dtype=float))
     return np.asarray(values, dtype=float)[order], np.asarray(vectors, dtype=float)[:, order]
 
@@ -1089,6 +1096,7 @@ def laplacian_hks_features(
     *,
     n_components: int,
     normalized: bool,
+    seed: int = 42,
 ) -> np.ndarray:
     n_units = adjacency.shape[0]
     if n_components <= 0:
@@ -1099,7 +1107,7 @@ def laplacian_hks_features(
         return np.zeros((n_units, n_components), dtype=float)
     laplacian = _laplacian_matrix(adjacency, normalized=normalized)
     eig_count = min(n_units, max(2, n_components + 1))
-    eigvals, eigvecs = _solve_hks_eigendecomposition(laplacian, eig_count=eig_count)
+    eigvals, eigvecs = _solve_hks_eigendecomposition(laplacian, eig_count=eig_count, seed=seed)
     if eigvals.size == 0:
         return np.zeros((n_units, n_components), dtype=float)
     positive = eigvals[eigvals > 1e-12]

@@ -29,6 +29,7 @@ The workflow computes developmental features jointly for all listed samples, inc
 - --devices cpu is available for local smoke tests. For GPU work use --devices cuda:0 or select multiple visible devices. The default dispatch threshold is 18 GiB. Devices below the configured capacity get a lower effective threshold recorded in the scheduler log. A genuine CUDA OOM gets one exclusive retry.
 - A shared CPU budget covers preparation, generation and training. --no-resume creates a separate attempt. Failed or corrupt task directories are preserved when retrying.
 - A successful run produces results/metrics.csv, task_status.csv, execution.json and per-task artifacts. The metrics include the formal assignment-induced CQ and Direct JS from the trained macro PIJ.
+- Feature preparation uses `--feature-seed` and training uses `--seed`. Identical pair preparation is shared across training seeds and epoch budgets. `--deterministic` is enabled by default. Each run records prepared-input fingerprints and the actual torch/CUDA settings in `run/reproducibility.json`. `--devices auto` dispatches jobs across all visible GPUs.
 - The regression JSON uses four samples and trains only 11.5 → 12.5. To compare against the historical run, set maturity on both trained samples to the same historical CSVs used by the legacy run. For the automatic maturity comparison, omit those paths and compare the four-stage CSVs against the existing builder. Use just the two samples and --no-network-discovery for the separate H5AD-only test.
 - Run the test suite via python -m pytest mignet_ce/downstream/full_optimal/tests. The audit command takes two trained artifact directories.
 
@@ -37,3 +38,29 @@ python -m mignet_ce.downstream.full_optimal.audit --legacy output/legacy/run --n
 ~~~
 
 A single GPU supports the scientific regression and real single-device scheduling. Test two-device dispatch logic with the scheduler unit tests and measure simultaneous execution and throughput on a dual-GPU machine.
+
+## Task 1 and Task 2 on the server
+
+Run each command from the server project directory. Run the Task 1 check first and read `output/full_optimal_task1/results/determinism.json`. A complete comparison succeeds when it reports `identical` for the three repeats.
+
+```bash
+python -B -u -m mignet_ce.downstream.full_optimal.sensitivity --experiment determinism --batch-config configs/full_optimal/sensitivity.json --data-base '/home/jovyan/public/datasets' --dataset mouse_heart --output-root output/full_optimal_task1 --devices cuda:0 --repeats 3 --epochs 1500
+```
+
+Check the Task 2 inputs and its 20 planned training jobs.
+
+```bash
+python -B -u -m mignet_ce.downstream.full_optimal.sensitivity --experiment epochs --batch-config configs/full_optimal/sensitivity.json --data-base '/home/jovyan/public/datasets' --output-root output/full_optimal_task2 --devices auto --dry-run
+```
+
+Run all four Spot datasets at K=40 and 1,500, 2,000, 3,000, 4,000 and 5,000 epochs with a 45/55 stage split. Each task has its own run folder. Reissue the command to reuse completed jobs.
+
+```bash
+python -B -u -m mignet_ce.downstream.full_optimal.sensitivity --experiment epochs --batch-config configs/full_optimal/sensitivity.json --data-base '/home/jovyan/public/datasets' --output-root output/full_optimal_task2 --devices auto
+```
+
+`run/metrics.csv` holds all epochs. `run/train.log` includes weighted loss terms at the configured logging interval. The PNG and PDF reports under `figures/convergence/` mark the two training stages and the selected checkpoints. `results/convergence.csv` records the last 10% of each stage, including its range, fluctuation and checkpoint values. To regenerate reports from the completed artifacts, run the collect stage.
+
+```bash
+python -B -u -m mignet_ce.downstream.full_optimal.sensitivity --experiment epochs --stage collect --output-root output/full_optimal_task2
+```

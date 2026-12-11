@@ -8,6 +8,7 @@ Adaptation: supports sparse within-time networks without changing ``S.T P S``.
 from collections.abc import Mapping
 
 import torch
+from mignet_ce.utils.sparse_torch import adjacency_matmul
 
 
 EPS = 1e-12
@@ -22,12 +23,6 @@ def row_normalize_torch(matrix: torch.Tensor) -> torch.Tensor:
         values[zero] = 1.0 / values.shape[1]
         row_sum = values.sum(dim=1, keepdim=True)
     return values / (row_sum + EPS)
-
-
-def adjacency_matmul(adjacency: torch.Tensor, values: torch.Tensor) -> torch.Tensor:
-    if adjacency.layout != torch.strided:
-        return torch.sparse.mm(adjacency, values)
-    return adjacency @ values
 
 
 def macro_matrix(network: torch.Tensor, assignment: torch.Tensor) -> torch.Tensor:

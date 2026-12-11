@@ -62,6 +62,10 @@ def select_gpus(devices):
     if not visible:
         raise ValueError("No visible GPU. Use --devices cpu for a CPU run.")
     selected = {}
+    if devices == ["auto"]:
+        devices = [f"cuda:{index}" for index in range(len(visible))]
+    elif devices and "auto" in devices:
+        raise ValueError("--devices auto cannot be combined with explicit devices.")
     for name in devices or ["cuda:0"]:
         if not name.startswith("cuda:") or not name[5:].isdigit() or int(name[5:]) >= len(visible):
             raise ValueError(f"GPU {name!r} is outside the visible CUDA device list.")
@@ -160,6 +164,11 @@ def _launch(output, task, dependencies, tokens, device, uuid, attempt, exclusive
                        NUMEXPR_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1")
     environment.setdefault("NUMBA_CACHE_DIR", str(output / "runtime_cache" / "numba"))
     environment["CUDA_VISIBLE_DEVICES"] = uuid or ""
+    if task.kind == "train" and task.payload.get("deterministic"):
+        environment.update(CUBLAS_WORKSPACE_CONFIG=":4096:8", NVIDIA_TF32_OVERRIDE="0")
+    if task.kind in ("pair", "train"):
+        seed_key = "feature_seed" if task.kind == "pair" else "seed"
+        environment["PYTHONHASHSEED"] = str(task.payload.get(seed_key, 42))
     command = [sys.executable, "-B", "-u", "-m", "mignet_ce.downstream.full_optimal.run_pipeline",
                "--worker", str(spec)]
     with log.open("w", encoding="utf-8") as stream:

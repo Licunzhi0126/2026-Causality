@@ -17,12 +17,30 @@ from mignet_ce.coarse_frontends.complete_combined_coarse_maturity_cci_grn import
 from wyt_deltaei_coarse_grain.macro_builder import macro_matrix, pool_feature_blocks, pool_to_macro
 from mignet_ce.pij.wyt_single_kl import single_kl_pij_torch
 from mignet_ce.representations.coarse_input import MacroPijInputs, PreparedCoarseInput
+from mignet_ce.utils.sparse_torch import DeterministicSparseMatrix, adjacency_matmul
 from wyt_deltaei_coarse_grain import WYTDeltaEIConfig, WYTTwoStageDeltaEIConfig
 from wyt_deltaei_coarse_grain.two_stage_objective import (
     dynamical_closure_loss,
     information_closure_metrics,
 )
 from wyt_deltaei_coarse_grain.two_stage_trainer import joint_checkpoint_eligible
+
+
+def test_ordered_sparse_multiply_matches_dense_values_and_gradients():
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    dense = torch.tensor([[1.0, 0.0, 0.1, 0.0], [0.0, 0.0, 0.0, 0.0],
+                          [0.2, 0.7, 0.3, 0.0]], device=device)
+    matrix = DeterministicSparseMatrix(sp.csr_matrix(dense.cpu().numpy()), device)
+    values = torch.arange(8, device=device, dtype=dense.dtype).reshape(4, 2).requires_grad_()
+    grad = torch.arange(6, device=device, dtype=dense.dtype).reshape(3, 2)
+    expected = dense @ values
+    expected_gradient, = torch.autograd.grad(expected, values, grad)
+    for _ in range(2):
+        actual = adjacency_matmul(matrix, values)
+        gradient, = torch.autograd.grad(actual, values, grad)
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(gradient, expected_gradient)
+        torch.testing.assert_close(adjacency_matmul(matrix.transpose(0, 1), grad), expected_gradient)
 
 
 def _macro_pij(inputs: MacroPijInputs):

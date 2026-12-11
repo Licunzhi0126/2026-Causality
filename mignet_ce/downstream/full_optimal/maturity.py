@@ -91,7 +91,8 @@ def build_maturity(payload, directory):
             validate_h5ad(spot)
             stages.append(_read_stage(builder, spot, time, organ, None))
     cfg = builder.DevelopmentalFeatureBuildConfig(
-        data_root=staged, output_root=directory, organs=(organ,), time_points=tuple(times), layers=(scale,)
+        data_root=staged, output_root=directory, organs=(organ,), time_points=tuple(times), layers=(scale,),
+        seed=payload.get("feature_seed", 42),
     )
     tables, meta = builder.build_factory_proxy_features(stages, cfg)
     table_paths = {}

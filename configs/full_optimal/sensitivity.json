@@ -1,0 +1,55 @@
+{
+  "defaults": {"input_scale": "spot", "prototype_k": 40, "seeds": 42},
+  "experiments": [
+    {
+      "dataset_id": "mouse_heart",
+      "species": "mouse",
+      "organ": "heart",
+      "cci_root": "Mouse-embryo/E1S1_domain_factory/cci",
+      "pairs": [["11.5", "12.5"]],
+      "samples": {
+        "11.5": "Mouse-embryo/E1S1_domain_factory/spot/heart/spot_heart_11.5.h5ad",
+        "12.5": "Mouse-embryo/E1S1_domain_factory/spot/heart/spot_heart_12.5.h5ad",
+        "13.5": "Mouse-embryo/E1S1_domain_factory/spot/heart/spot_heart_13.5.h5ad",
+        "14.5": "Mouse-embryo/E1S1_domain_factory/spot/heart/spot_heart_14.5.h5ad"
+      }
+    },
+    {
+      "dataset_id": "zebrafish_hpf",
+      "species": "zebrafish",
+      "organ": "section",
+      "cci_root": "zebrafish_hpf/cci",
+      "pairs": [["18", "24"]],
+      "samples": {
+        "12": "zebrafish_hpf/spot/spot_section_12.h5ad",
+        "18": "zebrafish_hpf/spot/spot_section_18.h5ad",
+        "24": "zebrafish_hpf/spot/spot_section_24.h5ad"
+      }
+    },
+    {
+      "dataset_id": "salamandrid",
+      "species": "salamandrid",
+      "organ": "telencephalon",
+      "cci_root": "salamandrid/cci",
+      "pairs": [["100", "200"]],
+      "samples": {
+        "57": "salamandrid/spot/spot_telencephalon_57.h5ad",
+        "100": "salamandrid/spot/spot_telencephalon_100.h5ad",
+        "200": "salamandrid/spot/spot_telencephalon_200.h5ad"
+      }
+    },
+    {
+      "dataset_id": "zebrafish_regenerate",
+      "species": "zebrafish",
+      "organ": "heart",
+      "cci_root": "zebrafish-regenerate/cci",
+      "reference_root": "zebrafish-regenerate/references_natural_k_v1",
+      "pairs": [["0.25", "0.5"]],
+      "samples": {
+        "0": "zebrafish-regenerate/spot/spot_heart_0.h5ad",
+        "0.25": "zebrafish-regenerate/spot/spot_heart_0.25.h5ad",
+        "0.5": "zebrafish-regenerate/spot/spot_heart_0.5.h5ad"
+      }
+    }
+  ]
+}

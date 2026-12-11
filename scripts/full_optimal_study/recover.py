@@ -75,6 +75,8 @@ def recover_keff_run(task, output):
 
     run = task.directory / "run"
     artifacts = (*REQUIRED_TRAIN_ARTIFACTS, "checkpoint_consistency.json")
+    if "feature_seed" in task.payload:
+        artifacts += ("reproducibility.json",)
     hashes = {name: file_hash(run / name) for name in artifacts}
     summary, changes = _keff_correction(run, task, failure)
     destination.parent.mkdir(parents=True, exist_ok=True)
