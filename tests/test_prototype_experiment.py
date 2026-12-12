@@ -1,4 +1,5 @@
 from pathlib import Path
+from dataclasses import replace
 
 import numpy as np
 import scipy.sparse as sp
@@ -7,7 +8,10 @@ import torch
 from mignet_ce.downstream.full_optimal.config import load_experiments
 from mignet_ce.downstream.full_optimal.task_planner import build_tasks
 from mignet_ce.downstream.prototype import __main__ as prototype_cli
+from mignet_ce.downstream.prototype.replay import replay_stop
 from mignet_ce.pij.compare._shared.features import laplacian_hks_features
+from mignet_ce.utils.matrix import soft_assignment_effective_count
+from wyt_deltaei_coarse_grain.prototype_policy import PrototypePolicy
 from wyt_deltaei_coarse_grain.two_stage_objective import within_macro_dynamics_loss
 
 
@@ -29,6 +33,43 @@ def test_prototype_plan_shares_one_hks_input_for_every_k(tmp_path, monkeypatch):
     monkeypatch.setattr(prototype_cli, "run", check)
     argv = ["--output-root", str(Path(tmp_path) / "runs"), "--data-base", str(tmp_path), "--compare-hks"]
     assert prototype_cli.main(argv) == 0
+
+
+def test_unified_profile_plans_four_k100_runs(tmp_path, monkeypatch):
+    def check(args):
+        jobs = build_tasks(load_experiments(args), args, tmp_path)
+        runs = [task.payload for task in jobs.values() if task.kind == "train"]
+        assert len(runs) == 4
+        assert {(run["k"], run["epochs"], run["stage1_ratio"], run["seed"]) for run in runs} == {
+            (100, 8000, .5, 42),
+        }
+        assert all(run["prototype_policy"]["stage2_min_eligible_fraction"] == .8 for run in runs)
+        return 0
+
+    monkeypatch.setattr(prototype_cli, "run", check)
+    argv = ["--output-root", str(tmp_path), "--data-base", str(tmp_path), "--profile",
+            str(prototype_cli.REPO / "configs/full_optimal/prototype_unified.json")]
+    assert prototype_cli.main(argv) == 0
+
+
+def test_stage2_replay_requires_sustained_checkpoint_eligibility():
+    legacy = PrototypePolicy(stage2_min=10, stage2_patience=2, check_every=1, stability_window=5)
+    candidate = replace(legacy, stage2_min_eligible_fraction=.8)
+    pattern = [True] + [False] * 8 + [True] * 4
+    history = [dict(stage2_strict_eligible=value, I_retained=.3, closure_quality=.8, delta_EI=1.)
+               for value in pattern]
+    assert replay_stop(history, legacy, cap=20) == 10
+    assert replay_stop(history, candidate, cap=20) == 13
+    assert replay_stop(history, candidate, cap=13) is None
+    history[-1]["closure_quality"] = .1
+    history[-2]["closure_quality"] = .1
+    history[-3]["closure_quality"] = .1
+    assert replay_stop(history, candidate, cap=20) is None
+
+
+def test_soft_effective_count_normalizes_large_float32_assignments():
+    soft = np.full((11698, 500), .002, dtype=np.float32)
+    np.testing.assert_allclose(soft_assignment_effective_count(soft), 500., atol=1e-9, rtol=0)
 
 
 def test_sparse_shift_invert_hks_repeats_and_matches_legacy():

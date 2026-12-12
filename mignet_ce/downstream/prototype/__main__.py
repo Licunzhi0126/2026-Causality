@@ -20,10 +20,14 @@ def main(argv=None):
     parser.add_argument("--dataset", nargs="+", help="Select these dataset IDs from the batch")
     parser.add_argument("--compare-hks", action="store_true",
                         help="Repeat the new preparation and audit it against legacy on the supported pairs")
+    parser.add_argument("--recover-keff", action="store_true",
+                        help="Revalidate completed training rejected by the old Keff export during collect")
     controls = ("stage1_min", "stage1_patience", "stage2_min", "stage2_patience", "check_every", "stability_window")
     for field in controls:
         parser.add_argument("--" + field.replace("_", "-"), type=positive_int)
     args = parser.parse_args(argv)
+    if args.recover_keff and args.stage != "collect":
+        parser.error("--recover-keff requires --stage collect.")
     if args.stage == "collect":
         return run(args)
     try:

@@ -8,6 +8,13 @@ import pandas as pd
 import scipy.sparse as sp
 
 
+def soft_assignment_effective_count(assignment: np.ndarray) -> float:
+    """Effective number of prototypes in the mean soft assignment."""
+    mass = np.maximum(assignment.mean(axis=0, dtype=np.float64), 1e-12)
+    fractions = mass / mass.sum()
+    return float(np.exp(-np.sum(fractions * np.log(fractions))))
+
+
 def safe_row_normalize(matrix: np.ndarray, eps: float = 1e-12) -> np.ndarray:
     arr = np.asarray(matrix, dtype=float)
     if arr.ndim != 2:

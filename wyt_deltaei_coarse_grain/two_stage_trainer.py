@@ -24,6 +24,7 @@ import torch
 from mignet_ce.information_thresholds import closure_signal_threshold_bits
 from mignet_ce.coarse_frontends.method_specs import FORMAL_TWO_STAGE_PROTOCOL, validate_formal_protocol
 from mignet_ce.representations.coarse_input import MacroPijInputs, PreparedCoarseInput
+from mignet_ce.utils.matrix import soft_assignment_effective_count
 from mignet_ce.utils.sparse_torch import DeterministicSparseMatrix
 from wyt_deltaei_coarse_grain.assignment import usage_stats
 from wyt_deltaei_coarse_grain.development import (
@@ -1717,7 +1718,7 @@ def train_deltaei_two_stage(
             hard = values.argmax(axis=1)
             counts = np.bincount(hard, minlength=config.k)
             usage = np.clip(values.mean(axis=0), 1e-12, None)
-            effective_k = float(np.exp(-(usage * np.log(usage)).sum()))
+            effective_k = soft_assignment_effective_count(values.astype(np.float32, copy=False))
             entropy = -(
                 np.clip(values, 1e-12, None)
                 * np.log(np.clip(values, 1e-12, None))

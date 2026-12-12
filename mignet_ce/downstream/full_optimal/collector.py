@@ -26,13 +26,14 @@ METRICS_COLUMNS = (
 )
 
 
-def inspect_run(run, metadata):
+def inspect_run(run, metadata, *, legacy_keff=False):
     import numpy as np
     from mignet_ce.coarse_frontends.method_specs import validate_formal_protocol
     from mignet_ce.downstream.analysis.dynamic_closure.analysis import (
         effective_information, information_closure_budget,
     )
     from mignet_ce.downstream.formal_core_analysis.closure_js import direct_js_bits
+    from mignet_ce.utils.matrix import soft_assignment_effective_count
 
     run = Path(run)
     summary, config, feature = (read_json(run / name) for name in
@@ -82,19 +83,23 @@ def inspect_run(run, metadata):
             raise ValueError(f"Saved {name} failed verification: {run}")
     occupancy = {}
     for name, assignment in (("t", source), ("tp", target)):
-        fractions = np.maximum(assignment.mean(axis=0), 1e-12)
-        fractions /= fractions.sum()
         _, counts = np.unique(assignment.argmax(axis=1), return_counts=True)
         hard_fractions = counts / counts.sum()
+        effective_k = soft_assignment_effective_count(assignment)
+        expected_keff = effective_k
+        if legacy_keff:
+            usage = np.clip(assignment.mean(axis=0), 1e-12, None)
+            expected_keff = float(np.exp(-np.sum(usage * np.log(usage))))
         expected_counts = (
             (f"hardK_{name}", len(counts), 0),
-            (f"Keff_{name}", np.exp(-np.sum(fractions * np.log(fractions))), 1e-3),
+            (f"Keff_{name}", expected_keff, 1e-3),
             (f"KeffHard_{name}", np.exp(-np.sum(hard_fractions * np.log(hard_fractions))), 1e-4),
         )
         for key, actual, atol in expected_counts:
             if not np.isclose(actual, summary[key], atol=atol, rtol=0):
                 raise ValueError(f"Saved {key} disagrees with assignments: {run}")
             occupancy[key] = summary[key]
+        occupancy[f"Keff_{name}"] = effective_k
     budget = information_closure_budget(micro, source, target)
     if budget["information_identity_error"] > 1e-5:
         raise ValueError(f"Information budget identity failed: {run}")

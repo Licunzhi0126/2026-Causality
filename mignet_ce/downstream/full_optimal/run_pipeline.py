@@ -169,6 +169,10 @@ def _collect_published(output, args):
     with output_lock(output):
         state_path = output / "execution.json"
         previous = read_json(state_path) if state_path.is_file() else {}
+        if getattr(args, "recover_keff", False):
+            from ..prototype.recovery import recover_keff_failures
+
+            recover_keff_failures(tasks)
         states = {}
         for key, task in tasks.items():
             if task.kind != "train":
