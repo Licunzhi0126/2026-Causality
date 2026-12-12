@@ -49,3 +49,15 @@ python -B -u -m scripts.full_optimal_study --stage render
 每组生成 `natural_level1`、`natural_level2`、`delta_ei_cq`、`optimal_multiscale` 和 `direct_js`，各有 PNG 和 PDF。`output/full_optimal_study/figures/figure_data.csv` 保存柱状图与 JS 散点图数值。柱状图和 JS 图中 `Optimal` 代表 Spot 输入的最优训练。自然层级使用 Formal Core Spot PIJ，Optimal 使用训练 Spot PIJ。JS 图跨数据集共享刻度。多尺度图每个六格中的两对空间图各自读取该时间对的分组。
 
 `output/full_optimal_study/natural/` 保存自然分析的两张指标表和来源清单。`output/full_optimal_study/optimal/` 是标准 Full Optimal 输出。`output/full_optimal_study/optimal_selection/` 记录绘图使用的已完成训练，包括来自其他目录的匹配运行。重画读取这些选择与原始空间映射。更换样本或已有自然分析的科学配置时使用新的 `--output-root`。
+
+## 统一 Full Optimal 配置的 randomtest
+
+小鼠心脏 Spot 12.5 → 13.5 的 14 个任务共用一份准备结果。随机性统计使用种子 42–51，复现性检查使用同一张 GPU 上的五次 seed 42 训练。第一条 seed 42 训练同时计入两组。训练使用 Full Optimal 的统一默认设置并在同一输出目录续跑未完成任务。
+
+```bash
+python -B -u -m scripts.full_optimal_study.randomtest --stage plan --config configs/full_optimal/randomtest_mouse_heart_unified.json --study-config configs/full_optimal/paper_study.json --data-base '/home/jovyan/public/datasets' --output-root output/full_optimal_study/randomtest_unified --devices auto --repeat-device cuda:0
+python -B -u -m scripts.full_optimal_study.randomtest --stage train --config configs/full_optimal/randomtest_mouse_heart_unified.json --study-config configs/full_optimal/paper_study.json --data-base '/home/jovyan/public/datasets' --output-root output/full_optimal_study/randomtest_unified --devices auto --repeat-device cuda:0
+python -B -u -m scripts.full_optimal_study.randomtest --stage report --output-root output/full_optimal_study/randomtest_unified
+```
+
+`runs.csv` 保存每次训练的指标、设备、所选 checkpoint、实际轮次和早停原因。`summary.csv` 汇总两组统计。检查 `results/determinism.json` 中同种子组的状态，并在 `figures/convergence/` 看每个任务的训练曲线。

@@ -7,9 +7,6 @@ from .convergence import RAW_LOSS, WEIGHTED_LOSS
 
 
 def plot_history(frame, boundary, summary, metadata, directory):
-    figure = Figure(figsize=(13, 11), layout="constrained")
-    FigureCanvasAgg(figure)
-    axes = figure.subplots(4, 2, sharex=True)
     settings = (
         ("Total loss", {"loss": "Total"}),
         ("Effective information (bits)", {"EI_micro_fixed": "Micro EI", "EI_macro": "Macro EI"}),
@@ -21,6 +18,15 @@ def plot_history(frame, boundary, summary, metadata, directory):
         ("Occupancy gap", {"L_gap": "Gap"}),
         ("Occupied hard clusters", {"hardK_t": "Source", "hardK_tp": "Target"}),
     )
+    if {"I_retained", "I_available"} <= set(frame):
+        settings += (
+            ("Retained information (bits)", {"I_retained": "Retained"}),
+            ("Available information (bits)", {"I_available": "Available"}),
+        )
+    rows = len(settings) // 2
+    figure = Figure(figsize=(13, 2.75 * rows), layout="constrained")
+    FigureCanvasAgg(figure)
+    axes = figure.subplots(rows, 2, sharex=True)
     split = boundary + 0.5
     stage1, stage2 = frame.iloc[:boundary], frame.iloc[boundary:]
     for axis, (title, series) in zip(axes.flat, settings):

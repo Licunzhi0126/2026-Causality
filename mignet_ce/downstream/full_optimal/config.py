@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 import math
 import re
+
+
+UNIFIED_PROFILE = Path(__file__).resolve().parents[3] / "configs/full_optimal/prototype_unified.json"
 
 
 @dataclass(frozen=True)
@@ -194,7 +197,8 @@ def parse_experiment(raw, defaults, base, args):
         dataset_id=dataset, species=species, organ=organ,
         input_scale=label(options.get("input_scale", "spot"), "input_scale"),
         samples=samples, pairs=tuple(dict.fromkeys(pairs)),
-        prototype_k=numbers(options.get("prototype_k", 40), minimum=2, field="prototype_k"),
+        prototype_k=numbers(options.get("prototype_k", getattr(args, "default_prototype_k", 40)),
+                            minimum=2, field="prototype_k"),
         seeds=numbers(options.get("seeds", 42), minimum=0, field="seeds"),
         cci_distance_threshold=positive_float(options.get("cci_distance_threshold", 200)),
         grn_regulator_mode=mode, network_discovery=discover,
@@ -239,6 +243,37 @@ def build_parser():
     for key in sorted(PATH_OPTIONS):
         parser.add_argument("--" + key.replace("_", "-"), type=Path)
     return parser
+
+
+def build_main_parser():
+    parser = build_parser()
+    parser.set_defaults(epochs=None, stage1_ratio=None)
+    parser.add_argument("--training-profile", choices=("unified", "legacy"), default="unified",
+                        help="Use the unified early-stopping defaults or the historical Full Optimal protocol")
+    return parser
+
+
+def resolve_training_profile(args):
+    if args.training_profile == "legacy":
+        args.epochs = args.epochs if args.epochs is not None else 1500
+        args.stage1_ratio = args.stage1_ratio if args.stage1_ratio is not None else 0.45
+        return args
+
+    from wyt_deltaei_coarse_grain.prototype_policy import PrototypePolicy
+
+    with UNIFIED_PROFILE.open(encoding="utf-8") as stream:
+        profile = json.load(stream)
+    args.default_prototype_k = profile["prototype_k"]
+    args.epochs = args.epochs if args.epochs is not None else profile["epochs"]
+    args.stage1_ratio = args.stage1_ratio if args.stage1_ratio is not None else profile["stage1_ratio"]
+    args.hks_solver = profile["hks_solver"]
+    args.legacy_hks_exclude = profile["legacy_hks_exclude"]
+    args.compare_hks = False
+    policy = PrototypePolicy(**profile["prototype_policy"])
+    stage1 = min(args.epochs - 1, max(1, round(args.epochs * args.stage1_ratio)))
+    policy.validate(min(args.default_prototype_k), stage1, args.epochs - stage1)
+    args.prototype_policy = asdict(policy)
+    return args
 
 
 def load_experiments(args):

@@ -1,0 +1,11 @@
+{
+  "training_profile": "unified",
+  "dataset_id": "mouse_heart",
+  "input_scale": "spot",
+  "pair": ["12.5", "13.5"],
+  "feature_seed": 42,
+  "seeds": [42, 43, 44, 45, 46, 47, 48, 49, 50, 51],
+  "repeat_seed": 42,
+  "repeat_count": 5,
+  "natural_level2_delta_ei_bits": 0.6863205297762436
+}

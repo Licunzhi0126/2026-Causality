@@ -10,7 +10,9 @@ python -u -m mignet_ce.downstream.full_optimal --batch-config configs/full_optim
 python -m mignet_ce.downstream.full_optimal.render --results-root output/full_optimal/batch --visualization default
 ~~~
 
-The default method is Formal Two-stage with alpha CCI 0.2, KNN 30, local graph all_features, two local dimensions, 1500 epochs, prototype K 40 and seed 42. Batch settings override defaults. An explicit CLI option overrides the corresponding batch setting. By default the scheduler uses the first visible GPU, resumes completed tasks, continues after failures and saves metrics without plotting.
+The main Full Optimal command defaults to `configs/full_optimal/prototype_unified.json`. It uses initial K=100, maximum budgets of 4000 epochs per stage, independent early stopping and shift-invert HKS. Stage 2 checks that at least 80% of the last 200 epochs qualify for strict checkpoint selection and checks the ΔEI and CQ window medians. The method uses alpha CCI 0.2, KNN 30, the `all_features` local graph, two local dimensions and seed 42. Batch settings override defaults, and explicit CLI options override batch settings. For inputs smaller than K=100, set a legal `--prototype-k` or specify it in the batch. The dry run checks K against both input sizes.
+
+Use `--training-profile legacy` to reproduce the historical K=40 default, 1500-epoch budget and 45/55 split. The sensitivity, Prototype and paper study commands use their experiment configurations. The scheduler defaults to the first visible GPU, resumes completed tasks and continues after a failure. Unified training writes the Stage 1 and Stage 2 diagnostics to `results/prototype.csv`, `results/convergence.csv` and `figures/convergence/`.
 
 ## Inputs and network reuse
 

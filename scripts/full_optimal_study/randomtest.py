@@ -13,12 +13,17 @@ import subprocess
 import sys
 from tempfile import mkdtemp
 
-from mignet_ce.downstream.full_optimal.collector import _write_csv, inspect_run
+from mignet_ce.downstream.full_optimal.collector import _write_csv, collect, inspect_run
+from mignet_ce.downstream.full_optimal.config import (
+    build_main_parser, parse_experiment, positive_int, resolve_training_profile,
+)
 from mignet_ce.downstream.full_optimal.contracts import (
     check_completed, file_hash, identity, read_json, verify_stamps, write_json,
 )
-from mignet_ce.downstream.full_optimal.scheduler import output_lock, select_gpus
-from mignet_ce.downstream.full_optimal.task_planner import code_version
+from mignet_ce.downstream.full_optimal.run_pipeline import _check_output_root, _dry_run
+from mignet_ce.downstream.full_optimal.scheduler import output_lock, schedule, select_gpus
+from mignet_ce.downstream.full_optimal.sensitivity.convergence import _audit_repeats, publish as publish_convergence
+from mignet_ce.downstream.full_optimal.task_planner import REPO, Task, build_tasks, code_version, describe_plan
 
 
 RUNNER = "scripts.run_wyt_deltaei_coarse_grain"
@@ -33,6 +38,11 @@ RUN_COLUMNS = ("trial", "seed", "repeat", "different_seeds", "same_seed", "statu
                "above_natural_level2", "error", "log", "run_directory")
 SUMMARY_COLUMNS = ("group", "metric", "planned", "success", "failed", "pending", "mean", "sd",
                    "min", "max", "range", "natural_level2_delta_ei_bits", "above_natural_level2")
+UNIFIED_STAGES = ("actual_stage1_epochs", "actual_stage2_epochs", "stage1_stop_reason", "stage2_stop_reason",
+                  "stage1_best_epoch", "stage2_selected_epoch", "checkpoint_L_gap")
+UNIFIED_METRICS = (*METRICS, "I_retained_bits", "checkpoint_L_gap", "hardK_t", "hardK_tp",
+                   "actual_stage1_epochs", "actual_stage2_epochs")
+COMPLETED = ("success", "reused")
 
 
 def _pair_dependency(directory, task_id):
@@ -82,7 +92,7 @@ def _verify_config(plan, config, seed, run, device):
         raise ValueError(f"Training configuration differs from the baseline: {', '.join(differences)}")
 
 
-def _build_plan(settings, study_root):
+def _validate_settings(settings):
     seeds = settings["seeds"]
     repeat_seed, repeat_count = settings["repeat_seed"], settings["repeat_count"]
     reference = settings["natural_level2_delta_ei_bits"]
@@ -91,6 +101,11 @@ def _build_plan(settings, study_root):
             or type(repeat_count) is not int or repeat_count < 2 or not math.isfinite(reference)):
         raise ValueError("Use unique nonnegative seeds, include repeat_seed, and specify at least two repeats.")
 
+
+def _build_plan(settings, study_root):
+    _validate_settings(settings)
+    seeds = settings["seeds"]
+    repeat_seed, repeat_count = settings["repeat_seed"], settings["repeat_count"]
     selection = study_root / "optimal_selection" / f"{settings['dataset_id']}.json"
     matches = [row for row in read_json(selection)["runs"]
                if row["scale"] == settings["input_scale"] and row["pair"] == settings["pair"]]
@@ -181,25 +196,28 @@ def _run_trial(plan, trial, root, environment):
     print(f"  {record['status']} | {log}", flush=True)
 
 
-def _report(plan, root):
+def _report(plan, root, results=None):
     reference = plan["settings"]["natural_level2_delta_ei_bits"]
     runs = []
     for trial in plan["trials"]:
         path = root / "trials" / trial["trial"] / "result.json"
-        result = read_json(path) if path.is_file() else {"status": "pending"}
+        if results is None:
+            result = read_json(path) if path.is_file() else {"status": "pending"}
+        else:
+            result = results[trial["task_id"]]
         row = {**trial, **result}
-        if row["status"] == "success":
+        if row["status"] in COMPLETED:
             row["above_natural_level2"] = row["trained_delta_EI"] > reference
         runs.append(row)
 
     summary = []
     for group in ("different_seeds", "same_seed"):
         members = [row for row in runs if row[group]]
-        successful = [row for row in members if row["status"] == "success"]
+        successful = [row for row in members if row["status"] in COMPLETED]
         counts = {"planned": len(members), "success": len(successful),
-                  "failed": sum(row["status"] == "failed" for row in members),
+                  "failed": sum(row["status"] in ("failed", "blocked") for row in members),
                   "pending": sum(row["status"] == "pending" for row in members)}
-        for metric in METRICS:
+        for metric in (METRICS if results is None else UNIFIED_METRICS):
             values = [row[metric] for row in successful]
             row = {"group": group, "metric": metric, **counts}
             if values:
@@ -211,10 +229,14 @@ def _report(plan, root):
             summary.append(row)
         print(f"{group}: {counts['success']}/{counts['planned']} successful, "
               f"{counts['failed']} failed, {counts['pending']} pending", flush=True)
-    _write_csv(root / "runs.csv", runs, RUN_COLUMNS)
+    columns = RUN_COLUMNS if results is None else (
+        *RUN_COLUMNS, "task_id", "selected_checkpoint", "I_retained_bits", "hardK_t", "hardK_tp",
+        *UNIFIED_STAGES, "device", "gpu_uuid", "micro_pij_sha256",
+    )
+    _write_csv(root / "runs.csv", runs, columns)
     _write_csv(root / "summary.csv", summary, SUMMARY_COLUMNS)
     print(f"Reports: {root / 'runs.csv'}, {root / 'summary.csv'}", flush=True)
-    return int(any(row["status"] != "success" for row in runs))
+    return int(any(row["status"] not in COMPLETED for row in runs))
 
 
 def _train(plan, root, device):
@@ -243,22 +265,149 @@ def _train(plan, root, device):
     return _report(plan, root)
 
 
+def _unified_plan(settings, args, root):
+    from .natural import load_dataset
+    from .optimal import _experiments
+
+    _validate_settings(settings)
+    study_path = args.study_config.resolve()
+    study = read_json(study_path)
+    dataset_ids = [row for row in study["datasets"] if row["id"] == settings["dataset_id"]]
+    if len(dataset_ids) != 1 or settings["input_scale"] != "spot":
+        raise ValueError("Unified randomtest requires one Spot dataset from the study configuration.")
+    data_base = (args.data_base or Path(study["data_base"])).resolve()
+    dataset = load_dataset(dataset_ids[0], study_path, data_base, study["training"]["prototype_k"])
+    matches = [row for row in _experiments([dataset], study["training"], scales=("spot",))
+               if tuple(settings["pair"]) in row["pairs"]]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one Spot time pair {settings['pair']} in {study_path}.")
+    pipeline_args = resolve_training_profile(build_main_parser().parse_args([
+        "--output-root", str(root), "--devices", *(args.devices or ["auto"]),
+        "--cpu-workers", str(args.cpu_workers), "--feature-seed", str(settings.get("feature_seed", 42)),
+    ]))
+    pipeline_args.training_repeats = {settings["repeat_seed"]: settings["repeat_count"]}
+    raw = {**matches[0], "pairs": [settings["pair"]], "seeds": settings["seeds"],
+           "prototype_k": pipeline_args.default_prototype_k}
+    experiment = parse_experiment(raw, {}, data_base, pipeline_args)
+    tasks = build_tasks([experiment], pipeline_args, root)
+    trials = []
+    for task in tasks.values():
+        if task.kind == "train":
+            seed, repeat = task.payload["seed"], task.payload["repeat"]
+            trials.append({"task_id": task.key, "trial": f"seed{seed}-repeat{repeat:02d}",
+                           "seed": seed, "repeat": repeat, "different_seeds": repeat == 1,
+                           "same_seed": seed == settings["repeat_seed"]})
+    pairs = {tasks[trial["task_id"]].dependencies for trial in trials}
+    if len(trials) != len(settings["seeds"]) + settings["repeat_count"] - 1 or len(pairs) != 1:
+        raise ValueError("Unified randomtest requires one shared prepared pair and the configured trial count.")
+    plan = {"training_profile": "unified", "settings": settings, "trials": trials,
+            "tasks": describe_plan(tasks)}
+    return plan, tasks, pipeline_args
+
+
+def _unified_report(plan, root):
+    tasks = {row["key"]: Task(**{**row, "directory": Path(row["directory"]).resolve()}) for row in plan["tasks"]}
+    if any(not task.directory.is_relative_to(root) for task in tasks.values()):
+        raise ValueError("Randomtest task path is outside its output root.")
+    state_file = root / "execution.json"
+    states = read_json(state_file) if state_file.is_file() else {}
+    results = {}
+    completed = {}
+    same_seed = {}
+    fingerprints = {}
+    for trial in plan["trials"]:
+        key = trial["task_id"]
+        task = tasks[key]
+        if trial["same_seed"]:
+            same_seed[key] = task
+        result = check_completed(task.directory, key)
+        state = states.setdefault(key, {"status": "pending"})
+        if result is None:
+            if state["status"] in COMPLETED:
+                state.update(status="failed", error="Completed artifacts failed revalidation.")
+            results[key] = state
+            continue
+        run = task.directory / "run"
+        pair_id, = task.dependencies
+        if pair_id not in fingerprints:
+            pair = check_completed(tasks[pair_id].directory, pair_id)
+            if pair is None:
+                raise ValueError("Randomtest's shared prepared pair failed completion validation.")
+            fingerprints[pair_id] = pair["fingerprints"]
+        runtime = read_json(run / "reproducibility.json")
+        if runtime["input_fingerprints"] != fingerprints[pair_id]:
+            raise ValueError(f"Randomtest prepared inputs changed: {run}")
+        gpu_uuid = runtime["environment"]["visible_device"] or None
+        if trial["same_seed"] and gpu_uuid != plan["repeat_gpu_uuid"]:
+            raise ValueError(f"Randomtest repeat ran on the wrong GPU: {run}")
+        if state["status"] not in COMPLETED:
+            state = states[key] = {"status": "reused"}
+        summary = read_json(run / "summary.json")
+        results[key] = {**state, **result["metrics"], "run_directory": str(run), "fixed_inputs_verified": True,
+                        **{field: summary[field] for field in UNIFIED_STAGES if field != "stage2_selected_epoch"},
+                        "stage2_selected_epoch": result["metrics"]["selected_epoch"] - summary["actual_stage1_epochs"],
+                        "device": runtime["environment"]["device"],
+                        "gpu_uuid": gpu_uuid,
+                        "micro_pij_sha256": fingerprints[pair_id]["micro_pij"]}
+        completed[key] = run
+    collect(root, tasks, states)
+    report_status = _report(plan, root, results)
+    publish_convergence(root, tasks, "epochs")
+    _audit_repeats(root, same_seed, completed)
+    return report_status
+
+
+def _run_unified(settings, args, root):
+    plan, tasks, options = _unified_plan(settings, args, root)
+    print(f"Randomtest: 1 shared prepared pair, {len(plan['trials'])} training tasks.", flush=True)
+    if args.stage == "plan":
+        return _dry_run(tasks)
+    _check_output_root(root)
+    devices = select_gpus(options.devices)
+    if devices and args.repeat_device not in devices:
+        raise ValueError("--repeat-device must be one of the GPUs selected by --devices.")
+    plan["repeat_gpu_uuid"] = devices.get(args.repeat_device)
+    if plan["repeat_gpu_uuid"]:
+        options.gpu_by_seed = {settings["repeat_seed"]: plan["repeat_gpu_uuid"]}
+    manifest = root / "experiment.json"
+    with output_lock(root):
+        if manifest.exists() and identity(read_json(manifest)) != identity(plan):
+            raise ValueError(f"Experiment inputs, profile, or repeat GPU changed. Use a new --output-root: {root}")
+        write_json(manifest, plan)
+        states = schedule(root, tasks, options)
+        write_json(root / "execution.json", states)
+        return _unified_report(plan, root)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--stage", choices=("plan", "train", "report"), required=True)
     parser.add_argument("--config", type=Path, default=Path("configs/full_optimal/randomtest_mouse_heart.json"))
     parser.add_argument("--study-root", type=Path, default=Path("output/full_optimal_study"),
                         help="Existing Full Optimal Study output root containing optimal_selection")
-    parser.add_argument("--output-root", type=Path, help="Experiment output (default: STUDY_ROOT/randomtest)")
+    parser.add_argument("--output-root", type=Path, help="Experiment output under STUDY_ROOT by default")
     parser.add_argument("--device", default="cuda:0", help="One device for all trials, such as cuda:0 or cpu")
+    parser.add_argument("--study-config", type=Path, default=REPO / "configs/full_optimal/paper_study.json")
+    parser.add_argument("--data-base", type=Path, help="Data factory parent directory for the unified experiment")
+    parser.add_argument("--devices", nargs="+", help="GPU list or auto for the unified experiment")
+    parser.add_argument("--repeat-device", default="cuda:0", help="Fixed GPU for the unified same-seed repetitions")
+    parser.add_argument("--cpu-workers", type=positive_int, default=64)
     args = parser.parse_args(argv)
     study_root = args.study_root.resolve()
-    root = (args.output_root or study_root / "randomtest").resolve()
     try:
+        settings = read_json(args.config) if args.stage != "report" or args.output_root is None else {}
+        unified = settings.get("training_profile") == "unified"
+        subdirectory = "randomtest_unified" if unified else "randomtest"
+        root = (args.output_root or study_root / subdirectory).resolve()
         if args.stage == "report":
+            if not (root / "experiment.json").is_file():
+                raise ValueError(f"Missing randomtest experiment manifest in {root}.")
             with output_lock(root):
-                return _report(read_json(root / "experiment.json"), root)
-        plan = _build_plan(read_json(args.config), study_root)
+                plan = read_json(root / "experiment.json")
+                return _unified_report(plan, root) if plan.get("training_profile") == "unified" else _report(plan, root)
+        if unified:
+            return _run_unified(settings, args, root)
+        plan = _build_plan(settings, study_root)
         _preflight(plan, args.device)
         print(f"Baseline: {plan['baseline_run']} | K={plan['baseline_config']['k']}", flush=True)
         print(f"Frozen input: {plan['cache']['path']} | SHA-256 {plan['cache']['sha256']}", flush=True)

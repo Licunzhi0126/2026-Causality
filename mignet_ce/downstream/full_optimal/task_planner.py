@@ -133,6 +133,7 @@ def build_tasks(experiments, args, output):
     code = code_version()
     epochs = getattr(args, "epoch_candidates", None) or (args.epochs,)
     repeats = getattr(args, "repeats", 1)
+    training_repeats = getattr(args, "training_repeats", {})
     prototype_policy = getattr(args, "prototype_policy", None)
 
     def add(kind, payload, dependencies=(), path=()):
@@ -202,17 +203,19 @@ def build_tasks(experiments, args, output):
                 prepared = add("pair", {**pair, "feature_seed": args.feature_seed, **trial, **solver},
                                dependencies, (*pair_directory, "pair"))
                 for seed in exp.seeds:
-                    for k in exp.prototype_k:
-                        for budget in dict.fromkeys(epochs):
-                            add("train", {
-                                **pair, **trial, "seed": seed, "feature_seed": args.feature_seed,
-                                "k": k, "epochs": budget, "stage1_ratio": args.stage1_ratio,
-                                "deterministic": args.deterministic,
-                                "local_graph_mode": args.local_graph_mode, "knn_k": args.knn_k,
-                                "local_dims": args.local_dims,
-                                **({"prototype_policy": prototype_policy, "hks_solver": args.hks_solver}
-                                   if prototype_policy is not None else {}),
-                            }, [prepared], (*pair_directory, f"k{k}", f"seed{seed}"))
+                    for replicate in range(1, training_repeats.get(seed, 1) + 1):
+                        training_trial = {"repeat": replicate} if training_repeats else trial
+                        for k in exp.prototype_k:
+                            for budget in dict.fromkeys(epochs):
+                                add("train", {
+                                    **pair, **training_trial, "seed": seed, "feature_seed": args.feature_seed,
+                                    "k": k, "epochs": budget, "stage1_ratio": args.stage1_ratio,
+                                    "deterministic": args.deterministic,
+                                    "local_graph_mode": args.local_graph_mode, "knn_k": args.knn_k,
+                                    "local_dims": args.local_dims,
+                                    **({"prototype_policy": prototype_policy, "hks_solver": args.hks_solver}
+                                       if prototype_policy is not None else {}),
+                                }, [prepared], (*pair_directory, f"k{k}", f"seed{seed}"))
     return tasks
 
 

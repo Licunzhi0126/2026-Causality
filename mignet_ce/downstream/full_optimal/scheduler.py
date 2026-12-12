@@ -223,6 +223,9 @@ def schedule(output, tasks, args):
     pending = {key: task for key, task in tasks.items() if args.stage != "prepare" or task.kind != "train"}
     budget = min(available_cpu(), args.cpu_workers)
     devices = select_gpus(args.devices) if any(task.kind == "train" for task in pending.values()) else {}
+    gpu_by_seed = getattr(args, "gpu_by_seed", {})
+    if devices and set(gpu_by_seed.values()) - set(devices.values()):
+        raise ValueError("A pinned training GPU is outside the selected devices.")
     active: dict[str, Worker] = {}
     states = {}
     retry = {}
@@ -307,10 +310,12 @@ def schedule(output, tasks, args):
                 threshold = None
                 memory = None
                 if task.kind == "train" and devices:
+                    pinned = gpu_by_seed.get(task.payload.get("seed"))
                     used_devices = {worker.uuid for worker in active.values() if not worker.ready.is_file()}
                     reserved = {retry[item] for item in pending if item in retry and item != key}
                     choices = [(logical, readings[gpu]) for logical, gpu in devices.items()
                                if gpu in readings and gpu not in used_devices and gpu not in reserved
+                               and (pinned is None or gpu == pinned)
                                and (not exclusive or gpu == retry[key])]
                     choices.sort(key=lambda entry: entry[1].total_gib - entry[1].used_gib, reverse=True)
                     for logical, gpu in choices:

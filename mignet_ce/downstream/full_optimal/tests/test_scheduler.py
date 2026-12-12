@@ -58,3 +58,29 @@ def test_two_devices_and_one_exclusive_retry(tmp_path, monkeypatch):
     states = scheduler.schedule(tmp_path, tasks, args)
     assert launches == [("first", uuid0, 1, False), ("second", uuid1, 1, False), ("first", uuid0, 2, True)]
     assert {state["status"] for state in states.values()} == {"success"}
+
+
+def test_repeat_seed_is_pinned_while_other_seeds_use_available_gpus(tmp_path, monkeypatch):
+    monkeypatch.setattr(scheduler, "select_gpus", lambda _: {"cuda:0": "GPU-A", "cuda:1": "GPU-B"})
+    monkeypatch.setattr(scheduler, "available_cpu", lambda: 2)
+    monkeypatch.setattr(scheduler, "gpu_inventory", lambda: [
+        GPU("0", "GPU-A", 24, 12), GPU("1", "GPU-B", 24, 2),
+    ])
+    devices = {}
+
+    def launch(output, task, dependencies, tokens, device, uuid, attempt, exclusive):
+        devices[task.key] = uuid
+        task.directory.mkdir()
+        ready = task.directory / "ready"
+        ready.touch()
+        seal(task.directory, task.key, {"device": uuid}, ["ready"])
+        return scheduler.Worker(task, SimpleNamespace(poll=lambda: 0), device, uuid, tokens,
+                                attempt, exclusive, ready, task.directory / "log", time.monotonic())
+
+    monkeypatch.setattr(scheduler, "_launch", launch)
+    tasks = {key: Task("train", key, (), {"seed": seed}, tmp_path / key)
+             for key, seed in [("repeat1", 42), ("repeat2", 42), ("other", 43)]}
+    args = SimpleNamespace(stage="full", cpu_workers=2, devices=["auto"], gpu_by_seed={42: "GPU-A"},
+                           gpu_memory_threshold=18, gpu_wait_timeout=1, resume=True)
+    assert all(state["status"] == "success" for state in scheduler.schedule(tmp_path, tasks, args).values())
+    assert devices == {"repeat1": "GPU-A", "repeat2": "GPU-A", "other": "GPU-B"}

@@ -8,7 +8,7 @@ import h5py
 import numpy as np
 import pandas as pd
 
-from mignet_ce.downstream.full_optimal.config import build_parser, load_experiments
+from mignet_ce.downstream.full_optimal.config import build_main_parser, load_experiments, resolve_training_profile
 from mignet_ce.downstream.full_optimal.contracts import check_completed, identity, read_json, source_stamp, write_json
 from mignet_ce.downstream.full_optimal.task_planner import build_tasks
 
@@ -44,11 +44,13 @@ def _training_conditions(dataset, settings):
     return conditions
 
 
-def _experiments(datasets, settings):
+def _experiments(datasets, settings, *, scales=None):
     experiments = []
     for ds in datasets:
         conditions = _training_conditions(ds, settings)
         for scale in ds.scales:
+            if scales is not None and scale not in scales:
+                continue
             samples = {}
             for time in ds.spec.time_points:
                 files = ds.paths(scale, time)
@@ -107,6 +109,7 @@ def _selection_identity(dataset, settings):
 
 def _arguments(settings, batch, root, devices, workers):
     return ["--batch-config", str(batch), "--output-root", str(root),
+            "--training-profile", "legacy",
             "--epochs", str(settings["epochs"]), "--knn-k", str(settings["knn_k"]),
             "--local-dims", str(settings["local_dims"]), "--local-graph-mode", settings["local_graph_mode"],
             "--cpu-workers", str(workers), "--devices", *devices]
@@ -160,7 +163,8 @@ def run_optimal(datasets, output, settings, devices, workers, reuse):
     full_batch, train_batch = (output / "batches" / name for name in ("full.json", "train.json"))
     experiments = _experiments(datasets, settings)
     write_json(full_batch, {"experiments": experiments})
-    args = build_parser().parse_args(_arguments(settings, full_batch, own_root, devices, workers))
+    args = resolve_training_profile(build_main_parser().parse_args(
+        _arguments(settings, full_batch, own_root, devices, workers)))
     planned = [task for task in build_tasks(load_experiments(args), args, own_root).values()
                if task.kind == "train"]
     directories = _external_index(reuse, {task.key for task in planned})

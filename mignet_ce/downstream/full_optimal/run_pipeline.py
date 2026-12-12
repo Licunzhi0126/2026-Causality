@@ -9,7 +9,7 @@ import sys
 import traceback
 from uuid import uuid4
 
-from .config import build_parser, load_experiments
+from .config import build_main_parser, load_experiments, resolve_training_profile
 from .contracts import check_completed, read_json, seal, validate_h5ad, verify_stamps, write_json
 from .task_planner import Task, build_tasks, code_version, describe_plan
 
@@ -136,8 +136,12 @@ def _check_output_root(output):
         raise ValueError(f"Use an empty directory or an existing Full Optimal output root: {output}")
 
 
+def _uses_prototype_policy(tasks):
+    return any(task.kind == "train" and "prototype_policy" in task.payload for task in tasks.values())
+
+
 def _publish_reports(output, tasks, args):
-    if getattr(args, "experiment", None) == "prototype":
+    if getattr(args, "experiment", None) == "prototype" or _uses_prototype_policy(tasks):
         from ..prototype.report import publish
 
         publish(output, tasks, preparation_only=args.stage == "prepare")
@@ -154,9 +158,12 @@ def _collect_published(output, args):
     manifest = read_json(output / "manifest.json")
     if manifest.get("schema_version") != 1:
         raise ValueError(f"Unsupported result manifest in {output}")
+    include_pairs = getattr(args, "experiment", None) == "prototype" or any(
+        row["kind"] == "train" and "prototype_policy" in row["payload"] for row in manifest["tasks"]
+    )
     tasks = {}
     for row in manifest["tasks"]:
-        if row["kind"] == "train" or (getattr(args, "experiment", None) == "prototype" and row["kind"] == "pair"):
+        if row["kind"] == "train" or (include_pairs and row["kind"] == "pair"):
             task = Task(**{**row, "directory": Path(row["directory"]).resolve()})
             if not task.directory.is_relative_to(output):
                 raise ValueError(f"Task directory is outside the result root: {task.directory}")
@@ -164,7 +171,7 @@ def _collect_published(output, args):
     if not args.resume:
         raise ValueError("--stage collect requires existing artifacts and cannot use --no-resume.")
     if args.dry_run:
-        print(f"Found {len(tasks)} training task(s) in the result manifest.")
+        print(f"Found {sum(task.kind == 'train' for task in tasks.values())} training task(s) in the result manifest.")
         return 0
     with output_lock(output):
         state_path = output / "execution.json"
@@ -227,7 +234,7 @@ def _run(args):
                 from .render import render
 
                 render(output, args.visualization)
-        elif getattr(args, "experiment", None) == "prototype":
+        elif getattr(args, "experiment", None) == "prototype" or _uses_prototype_policy(tasks):
             _publish_reports(output, tasks, args)
         return int(any(status["status"] in ("failed", "blocked", "pending") for status in states.values()))
 
@@ -236,8 +243,13 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if len(argv) == 2 and argv[0] == "--worker":
         return _worker(argv[1])
-    parser = build_parser()
+    parser = build_main_parser()
     args = parser.parse_args(argv)
+    if args.stage != "collect":
+        try:
+            resolve_training_profile(args)
+        except (KeyError, OSError, TypeError, ValueError) as error:
+            parser.error(str(error))
     return run(args)
 
 

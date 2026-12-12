@@ -1,16 +1,20 @@
+import csv
 from pathlib import Path
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import scipy.sparse as sp
 import torch
 
 from mignet_ce.downstream.full_optimal.config import load_experiments
+from mignet_ce.downstream.full_optimal.contracts import read_json
 from mignet_ce.downstream.full_optimal.task_planner import build_tasks
 from mignet_ce.downstream.prototype import __main__ as prototype_cli
 from mignet_ce.downstream.prototype.replay import replay_stop
 from mignet_ce.pij.compare._shared.features import laplacian_hks_features
 from mignet_ce.utils.matrix import soft_assignment_effective_count
+from scripts.full_optimal_study.randomtest import UNIFIED_METRICS, _report, _unified_plan
 from wyt_deltaei_coarse_grain.prototype_policy import PrototypePolicy
 from wyt_deltaei_coarse_grain.two_stage_objective import within_macro_dynamics_loss
 
@@ -50,6 +54,38 @@ def test_unified_profile_plans_four_k100_runs(tmp_path, monkeypatch):
     argv = ["--output-root", str(tmp_path), "--data-base", str(tmp_path), "--profile",
             str(prototype_cli.REPO / "configs/full_optimal/prototype_unified.json")]
     assert prototype_cli.main(argv) == 0
+
+
+def test_unified_randomtest_shares_preparation_for_five_repeats_and_ten_seeds(tmp_path):
+    directory = prototype_cli.REPO / "configs/full_optimal"
+    settings = read_json(directory / "randomtest_mouse_heart_unified.json")
+    args = SimpleNamespace(study_config=directory / "paper_study.json", data_base=tmp_path,
+                           devices=["cpu"], cpu_workers=2)
+    plan, tasks, _ = _unified_plan(settings, args, tmp_path)
+    pair, = [task for task in tasks.values() if task.kind == "pair"]
+    assert pair.payload["source_time"] == "12.5" and pair.payload["target_time"] == "13.5"
+    assert pair.payload["feature_seed"] == 42 and pair.payload["hks_solver"] == "shift_invert"
+    assert len(plan["trials"]) == 14
+    assert sum(trial["same_seed"] for trial in plan["trials"]) == 5
+    assert sum(trial["different_seeds"] for trial in plan["trials"]) == 10
+    for trial in plan["trials"]:
+        task = tasks[trial["task_id"]]
+        assert task.dependencies == (pair.key,)
+        assert (task.payload["k"], task.payload["epochs"], task.payload["stage1_ratio"]) == (100, 8000, .5)
+        assert task.payload["prototype_policy"]["stage2_min_eligible_fraction"] == .8
+
+
+def test_randomtest_report_counts_reused_trials_as_successful(tmp_path):
+    trials = [{"trial": name, "task_id": name, "different_seeds": index == 0, "same_seed": True}
+              for index, name in enumerate(("first", "repeat"))]
+    plan = {"settings": {"natural_level2_delta_ei_bits": .5}, "trials": trials}
+    values = dict.fromkeys(UNIFIED_METRICS, 1.)
+    results = {trial["task_id"]: {"status": "reused", **values} for trial in trials}
+    assert _report(plan, tmp_path, results) == 0
+    with (tmp_path / "summary.csv").open(encoding="utf-8", newline="") as stream:
+        rows = {row["group"]: row for row in csv.DictReader(stream) if row["metric"] == "trained_delta_EI"}
+    assert rows["same_seed"]["success"] == rows["same_seed"]["above_natural_level2"] == "2"
+    assert rows["different_seeds"]["success"] == "1"
 
 
 def test_stage2_replay_requires_sustained_checkpoint_eligibility():
